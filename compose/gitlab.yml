@@ -12,7 +12,7 @@ services:
   # GitLab CE — forge, tickets, CI/CD
   # ---------------------------------------------------------------------------
   gitlab:
-    image: gitlab/gitlab-ce:${GITLAB_VERSION:-19.5.9-ce.0}
+    image: gitlab/gitlab-ce:${GITLAB_VERSION:-19.6.2-ce.0}
     restart: always
     hostname: gitlab
     # Profil de dimensionnement (PLATFORM_PROFILE) : variables PROFILE_GITLAB_* lues ci-dessous
@@ -120,7 +120,7 @@ services:
   # GitLab Runner — exécuteur CI/CD
   # ---------------------------------------------------------------------------
   gitlab-runner:
-    image: gitlab/gitlab-runner:${GITLAB_RUNNER_VERSION:-v19.5.4}
+    image: gitlab/gitlab-runner:${GITLAB_RUNNER_VERSION:-v19.6.1}
     restart: always
     # Arrêt gracieux (recréation, make down, changement de CA) : SIGQUIT, le runner ne prend plus de
     # job et attend la fin des jobs en cours, au plus GITLAB_RUNNER_STOP_GRACE_PERIOD avant SIGKILL
