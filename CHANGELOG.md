@@ -7,6 +7,11 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/spec/v2
 
 ## [Non publié]
 
+## [0.7.0] - 2026-11-30
+
+Montée de GitLab en 19.6.2. Prérequis : instance déjà en 19.5 (0.6.1 ou 0.6.2) et migrations
+d'arrière-plan terminées (voir *Migration*).
+
 ### Modifié
 
 - GitLab CE monté de 19.5 en 19.6.2 (`GITLAB_VERSION=19.6.2-ce.0`), GitLab Runner en 19.6.1
@@ -666,7 +671,8 @@ Base de référence : extraction à l'identique de l'infrastructure de Software 
 
 - Portainer passe à la variante `2.45.1-alpine` (même version) pour permettre un healthcheck.
 
-[Non publié]: https://github.com/Maskime/devops-platform/compare/v0.6.2...HEAD
+[Non publié]: https://github.com/Maskime/devops-platform/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/Maskime/devops-platform/releases/tag/v0.7.0
 [0.6.2]: https://github.com/Maskime/devops-platform/releases/tag/v0.6.2
 [0.6.1]: https://github.com/Maskime/devops-platform/releases/tag/v0.6.1
 [0.6.0]: https://github.com/Maskime/devops-platform/releases/tag/v0.6.0
