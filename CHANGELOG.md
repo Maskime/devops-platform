@@ -7,6 +7,28 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/spec/v2
 
 ## [Non publié]
 
+### Modifié
+
+- GitLab CE monté de 19.5 en 19.6.2 (`GITLAB_VERSION=19.6.2-ce.0`), GitLab Runner en 19.6.1
+  (`GITLAB_RUNNER_VERSION=v19.6.1`). Cible 19.6.2 : la migration `DropAiEventsCounts` de 19.6.0 et
+  19.6.1 peut échouer (`PG::DependentObjectsStillExist`). Nouvelles limites de débit de GitLab 19.6
+  (API, commentaires, variables de pipeline plafonnées à 10 Mio).
+
+### Corrigé
+
+- `docs/montee-de-version.md` : la vérification des migrations d'arrière-plan n'utilise plus
+  `Gitlab::BackgroundMigration.remaining`, absente de GitLab 19 (`undefined method`).
+
+### Migration
+
+- GitLab 19.5 → 19.6.2, procédure GitLab de `docs/montee-de-version.md`. **Prérequis** : instance
+  déjà en 19.5 (version 0.6.1 ou 0.6.2 de la plateforme) et migrations d'arrière-plan terminées (la
+  commande de vérification affiche `0`) ; une instance encore en 19.4 doit d'abord déployer 0.6.2.
+  Puis `make deploy ENV=<env>` (ne pas interrompre le conteneur).
+
+  Instance qui surcharge `GITLAB_VERSION` ou `GITLAB_RUNNER_VERSION` dans `envs/<env>.env` : mettre à
+  jour ou retirer la surcharge.
+
 ## [0.6.2] - 2026-11-30
 
 Correctif du déploiement d'une instance derrière un frontal en service. Une instance qui n'a pas déployé

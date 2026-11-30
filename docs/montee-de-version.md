@@ -7,10 +7,10 @@ perte de données.
 ## Principe
 
 - **Défaut du repo.** Chaque image compose est paramétrée par une variable `*_VERSION` dont la valeur par
-  défaut figure dans le fichier compose (`image: gitlab/gitlab-ce:${GITLAB_VERSION:-19.5.9-ce.0}`) et,
+  défaut figure dans le fichier compose (`image: gitlab/gitlab-ce:${GITLAB_VERSION:-19.6.2-ce.0}`) et,
   à l'identique, dans `envs/.env.example`.
 - **Surcharge par instance.** Une instance peut fixer sa propre version dans `envs/<env>.env`
-  (`GITLAB_VERSION=19.5.9-ce.0`). Une instance surchargée **ne suit plus** les défauts du repo : à chaque
+  (`GITLAB_VERSION=19.6.2-ce.0`). Une instance surchargée **ne suit plus** les défauts du repo : à chaque
   montée de version du repo, il faut mettre à jour ou retirer sa surcharge.
 - **Garde-fous.** `scripts/check-images.sh` (lancé par `make verify`, `make check-images` et la CI à chaque
   push et PR) refuse une image compose non paramétrée, un défaut sans version `majeure.mineure` (`latest`,
@@ -109,12 +109,11 @@ GitLab impose un **chemin de mise à jour** : on ne saute pas de versions arbitr
 2. **Vérifier qu'aucune migration en arrière-plan n'est en cours** (à refaire avant **chaque** étape) :
 
    ```bash
-   dc exec gitlab gitlab-rails runner -e production 'puts Gitlab::BackgroundMigration.remaining'
    dc exec gitlab gitlab-rails runner -e production \
      'puts Gitlab::Database::BackgroundMigration::BatchedMigration.queued.count'
    ```
 
-   Les deux commandes doivent afficher `0` (vue équivalente : *Admin → Monitoring → Background migrations*).
+   La commande doit afficher `0` (vue équivalente : *Admin → Monitoring → Background migrations*).
    Sinon, attendre ; ne jamais enchaîner une étape tant qu'il en reste.
 3. **Sauvegarder** : `make backup ENV=<env>`. La sauvegarde comprend la configuration et les secrets
    (`gitlab-secrets.json`, volume `gitlab_config`) et ne se restaure que sur **exactement** la version
