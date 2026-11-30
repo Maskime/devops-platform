@@ -7,6 +7,11 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/spec/v2
 
 ## [Non publié]
 
+## [0.6.2] - 2026-11-30
+
+Correctif du déploiement d'une instance derrière un frontal en service. Une instance qui n'a pas déployé
+0.6.1 applique aussi sa *Migration* (GitLab 19.5.9).
+
 ### Corrigé
 
 - `make deploy` refusait une instance derrière un frontal en service : le garde-fou des doublons
@@ -639,7 +644,8 @@ Base de référence : extraction à l'identique de l'infrastructure de Software 
 
 - Portainer passe à la variante `2.45.1-alpine` (même version) pour permettre un healthcheck.
 
-[Non publié]: https://github.com/Maskime/devops-platform/compare/v0.6.1...HEAD
+[Non publié]: https://github.com/Maskime/devops-platform/compare/v0.6.2...HEAD
+[0.6.2]: https://github.com/Maskime/devops-platform/releases/tag/v0.6.2
 [0.6.1]: https://github.com/Maskime/devops-platform/releases/tag/v0.6.1
 [0.6.0]: https://github.com/Maskime/devops-platform/releases/tag/v0.6.0
 [0.5.1]: https://github.com/Maskime/devops-platform/releases/tag/v0.5.1
