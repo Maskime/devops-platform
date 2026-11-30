@@ -7,10 +7,10 @@ perte de données.
 ## Principe
 
 - **Défaut du repo.** Chaque image compose est paramétrée par une variable `*_VERSION` dont la valeur par
-  défaut figure dans le fichier compose (`image: gitlab/gitlab-ce:${GITLAB_VERSION:-19.4.1-ce.0}`) et,
+  défaut figure dans le fichier compose (`image: gitlab/gitlab-ce:${GITLAB_VERSION:-19.5.9-ce.0}`) et,
   à l'identique, dans `envs/.env.example`.
 - **Surcharge par instance.** Une instance peut fixer sa propre version dans `envs/<env>.env`
-  (`GITLAB_VERSION=19.4.1-ce.0`). Une instance surchargée **ne suit plus** les défauts du repo : à chaque
+  (`GITLAB_VERSION=19.5.9-ce.0`). Une instance surchargée **ne suit plus** les défauts du repo : à chaque
   montée de version du repo, il faut mettre à jour ou retirer sa surcharge.
 - **Garde-fous.** `scripts/check-images.sh` (lancé par `make verify`, `make check-images` et la CI à chaque
   push et PR) refuse une image compose non paramétrée, un défaut sans version `majeure.mineure` (`latest`,
