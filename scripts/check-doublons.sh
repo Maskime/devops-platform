@@ -8,6 +8,8 @@
 #     des jobs (GITLAB_RUNNER_NETWORK) et des consommateurs (CONSUMER_NETWORK) ne sont pas contrôlés :
 #     les runners et les projets co-localisés les rejoignent (docs/branchement-projet.md), et un doublon
 #     d'un service de la plateforme reste repéré par ses volumes ou par les autres réseaux de l'instance.
+#     Le réseau du frontal (EXPOSITION=frontal) ne l'est pas non plus : le frontal d'hôte le rejoint par
+#     contrat depuis son propre projet Compose (docs/frontal.md).
 # Lecture seule : aucun conteneur n'est modifié.
 #
 # Usage : scripts/check-doublons.sh <fichier env>   (depuis la racine du repo ou ailleurs)
@@ -31,6 +33,13 @@ mapfile -t volumes < <(sed -n '/^volumes:/,/^[^ ]/ s/^    name: //p' <<<"$config
 mapfile -t reseaux < <(sed -n '/^networks:/,/^[^ ]/ s/^    name: //p' <<<"$config")
 reseau_ci="$(reseau_jobs "$env_file")" || exit 1
 reseau_consommateurs="$(reseau_consommateurs "$env_file")" || exit 1
+# Nom du réseau `frontal` de la configuration (vide en EXPOSITION=directe, où il n'est pas déclaré)
+reseau_frontal="$(awk '
+  /^networks:/ { dans = 1; next }
+  dans && /^[^ ]/ { exit }
+  dans && /^  [^ ]/ { frontal = ($1 == "frontal:"); next }
+  frontal && /^    name: / { print $2; exit }
+' <<<"$config")"
 
 # Doublons indexés par identifiant (un conteneur peut monter plusieurs volumes)
 declare -A doublons=()
@@ -44,7 +53,7 @@ for v in "${volumes[@]}"; do
   done < <(docker ps -a --filter "volume=$v" --format "$format")
 done
 for r in "${reseaux[@]}"; do
-  [[ "$r" != "$reseau_ci" && "$r" != "$reseau_consommateurs" ]] || continue
+  [[ "$r" != "$reseau_ci" && "$r" != "$reseau_consommateurs" && "$r" != "$reseau_frontal" ]] || continue
   while read -r id nom proj; do
     [[ -z "$proj" || "$proj" == "$projet" || -n "${doublons[$id]:-}" ]] || signaler "$id" "$nom" "$proj" "réseau $r"
   done < <(docker ps -a --filter "network=$r" --format "$format")

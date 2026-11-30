@@ -7,6 +7,13 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/spec/v2
 
 ## [Non publié]
 
+### Corrigé
+
+- `make deploy` refusait une instance derrière un frontal en service : le garde-fou des doublons
+  signalait le conteneur du frontal sur le réseau `devops-platform_frontal`, qu'il rejoint par contrat,
+  et proposait de le supprimer. Ce réseau n'est plus contrôlé, comme ceux des jobs et des consommateurs
+  (`docs/garde-fous.md`) (#270).
+
 ## [0.6.1] - 2026-11-30
 
 Montée de GitLab en 19.5.9, arrêt obligatoire du chemin de mise à jour avant 19.6. Étapes manuelles :

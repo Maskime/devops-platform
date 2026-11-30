@@ -39,8 +39,10 @@ racine du repo (instance locale ou distante), **sans `-p` ni `-f`**. Pour valide
   conteneur d'un autre projet Compose. Les conteneurs sans label Compose sur un réseau
   (`docker run --network`) sont légitimes et ignorés. Les réseaux des jobs (`GITLAB_RUNNER_NETWORK`)
   et des consommateurs (`CONSUMER_NETWORK`) ne sont pas contrôlés : les runners et les [projets
-  co-localisés](branchement-projet.md#projet-co-localisé) les rejoignent ; un doublon d'un service de
-  la plateforme y est aussi sur un autre réseau de l'instance, ou monte ses volumes. Contrôle en lecture seule.
+  co-localisés](branchement-projet.md#projet-co-localisé) les rejoignent ; le réseau du
+  [frontal](frontal.md) non plus, le frontal d'hôte le rejoignant depuis son propre projet. Un doublon
+  d'un service de la plateforme y est aussi sur un autre réseau de l'instance, ou monte ses volumes.
+  Contrôle en lecture seule.
 - `make verify` vérifie que le garde-fou refuse bien chaque module seul et un autre nom de projet.
 
 **Limites** : ce qui reste possible en contournant les cibles `make`, délibérément.
