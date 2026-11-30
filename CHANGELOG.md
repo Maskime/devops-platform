@@ -7,6 +7,22 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/spec/v2
 
 ## [Non publié]
 
+### Modifié
+
+- GitLab CE monté de 19.4.1 en 19.5.9 (`GITLAB_VERSION=19.5.9-ce.0`), GitLab Runner en 19.5.4
+  (`GITLAB_RUNNER_VERSION=v19.5.4`). 19.5 est un arrêt obligatoire du chemin de mise à jour GitLab :
+  la montée en 19.6 suit dans une version distincte.
+
+### Migration
+
+- GitLab 19.4 → 19.5.9, procédure GitLab de `docs/montee-de-version.md` :
+  1. vérifier qu'aucune migration d'arrière-plan n'est en cours (les deux commandes affichent `0`) ;
+  2. `make deploy ENV=<env>` (migrations de schéma au démarrage, ne pas interrompre le conteneur) ;
+  3. attendre la fin des migrations d'arrière-plan de 19.5 avant toute montée suivante.
+
+  Instance qui surcharge `GITLAB_VERSION` ou `GITLAB_RUNNER_VERSION` dans `envs/<env>.env` : mettre à
+  jour ou retirer la surcharge.
+
 ## [0.6.0] - 2026-11-21
 
 Exposition derrière un frontal d'hôte et collecte des logs des conteneurs hors plateforme
