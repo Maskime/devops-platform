@@ -6,9 +6,12 @@ le poste à partir des secrets d'un **environnement GitHub** du même nom que l'
 les mêmes cibles `make` qu'en [déploiement depuis le poste](deploiement.md).
 
 Chaque déploiement correspond à une **version publiée** (tag `vX.Y.Z`), jamais à la tête de `main`.
+Le même push de tag publie aussi la **release GitHub** de la version, par un workflow distinct,
+`release` (`.github/workflows/release.yml`) : voir [Publier une version](#publier-une-version).
 
 ```text
 git push origin vX.Y.Z                       → make deploy sur chaque instance de INSTANCES_TAG
+                                             → release GitHub de vX.Y.Z (workflow release)
 Actions > deploy > Run workflow (main)       → make status
 Actions > deploy > Run workflow (tag vX.Y.Z) → make deploy ou make status
   controle : ref (tag de version atteignable depuis main), noms d'instance, environnements protégés,
@@ -45,6 +48,11 @@ Le dépôt est **public** : n'importe qui lit le workflow et les logs des runs.
 - **Aucune action destructive** : ni `stop`, ni `down`, ni `restore`, ni `FORCER=1`, ni retour arrière
   (`RETOUR_ARRIERE=1`, [version déployée](deploiement.md#version-déployée)). Les garde-fous du
   poste s'appliquent tels quels (`make check-env`, [une instance par serveur](deploiement.md#une-instance-par-serveur)).
+- **Workflow `release`, seul en écriture** : `contents: write`, limité à son unique job, pour créer ou
+  mettre à jour la release d'un tag ; `deploy.yml` reste en `contents: read`. Déclenché uniquement par
+  le push d'un tag `v*`, même contrôle de ref que `deploy` (`controler-ref.sh`, action `release`), sans
+  environnement GitHub ni secret (jeton du workflow seul), actions épinglées par SHA. Il ne crée jamais
+  de tag : le tag existe déjà, et le ruleset l'interdirait au jeton du workflow.
 - **Runners hébergés par GitHub** (`ubuntu-24.04`, éphémères). Pas de runner auto-hébergé sur le
   serveur : son accès à Docker équivaut à root, et GitHub le déconseille sur un dépôt public.
 
@@ -183,6 +191,11 @@ Un accès par réseau privé (Tailscale, WireGuard) éviterait cette exposition 
 1. **CHANGELOG** : par une PR mergée dans `main`, la section « Non publié » de `CHANGELOG.md` devient
    `## [X.Y.Z] - <date>`. Le numéro suit le [Semantic Versioning](https://semver.org/lang/fr/) et doit
    être supérieur à la version en place.
+
+   La section commence par un **chapeau** : un paragraphe de texte brut (sans Markdown) dont la
+   **première phrase**, courte (80 caractères au plus), sert de titre à la release
+   (`vX.Y.Z — <première phrase>`). `make verify` le contrôle dans la PR, puisque le tag, une fois poussé,
+   n'est plus déplaçable. Aperçu des notes : `scripts/ci/notes-release.sh [--titre] vX.Y.Z`.
 2. **Tag annoté**, sur le commit de `main` qui porte cette PR :
 
    ```bash
@@ -198,7 +211,18 @@ Un accès par réseau privé (Tailscale, WireGuard) éviterait cette exposition 
 
    Ne pas utiliser `git push --tags` : au-delà de trois tags poussés ensemble, GitHub ne déclenche
    aucun workflow.
-4. **Validation** : *Actions > deploy*, le run du tag attend l'approbation de chaque environnement de
+4. **Release GitHub (automatique)** : *Actions > release* crée la release du tag, sans approbation,
+   avec les notes de `scripts/ci/notes-release.sh` : titre tiré du chapeau, corps = section du
+   CHANGELOG suivie du lien « Journal complet » vers le tag précédent. Si la release existe déjà, son nom
+   et son corps sont remplacés (idempotent). Elle n'est marquée *Latest* que si le tag est le plus haut
+   tag `v*`. La release et le déploiement sont indépendants : l'échec de l'un ne bloque pas l'autre.
+
+   Un *Re-run* rejoue le `CHANGELOG.md` **du commit tagué** : une correction du CHANGELOG mergée
+   ensuite ne remonte pas dans la release. Pour corriger une release après coup, depuis le poste :
+   `PATCH /repos/<dépôt>/releases/<id>` avec le corps produit par `notes-release.sh`. Une release créée
+   à la main (`POST /releases`) passe `"make_latest": "false"` sauf pour la plus haute version : sans ce
+   champ, GitHub la marque *Latest*.
+5. **Validation** : *Actions > deploy*, le run du tag attend l'approbation de chaque environnement de
    `INSTANCES_TAG`. Après relecture (*Review deployments*), `make deploy` met l'instance à jour et
    inscrit la version sur le serveur ([version déployée](deploiement.md#version-déployée)).
 
