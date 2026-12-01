@@ -1,0 +1,112 @@
+# Release GitHub d'une version publiée (docs/deploiement-github.md, « Publier une version ») : au push
+# d'un tag de version vX.Y.Z, crée la release du tag, ou met à jour son nom et son corps si elle existe
+# déjà (le CHANGELOG.md du commit tagué fait foi). Notes : scripts/ci/notes-release.sh.
+#
+# Indépendant du workflow deploy : ni environnement GitHub, ni secret, ni dépendance croisée ; l'échec de
+# l'un ne bloque pas l'autre. Seul workflow du dépôt en contents: write (écriture des releases), limité
+# à son unique job. Ne crée jamais de tag : le tag existe (événement push), et le ruleset des tags v*
+# l'interdirait au jeton du workflow. Ref contrôlée (scripts/ci/controler-ref.sh : tag de version
+# atteignable depuis main), actions épinglées par SHA, API appelée par curl et jq.
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write  # création et mise à jour des releases
+    # Deux runs sur le même tag (re-run) : l'un après l'autre
+    concurrency:
+      group: release-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      # Tout l'historique : origin/main (contrôle d'ascendance) et les tags (tag précédent, plus haut tag)
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Ref
+        env:
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+        run: scripts/ci/controler-ref.sh "$REF" release "$SHA"
+
+      - name: Notes
+        id: notes
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          source scripts/lib/version.sh
+          tag="${REF#refs/tags/}"
+          scripts/ci/notes-release.sh "$tag" >"$RUNNER_TEMP/notes.md"
+          nom="$(scripts/ci/notes-release.sh --titre "$tag")"
+          # Release « Latest » seulement pour le plus haut tag de version
+          make_latest=true
+          while IFS= read -r t; do
+            [[ "$t" =~ $SEMVER_REGEX ]] || continue
+            if [[ "$(version_comparer "$t" "$tag")" == 1 ]]; then make_latest=false; break; fi
+          done < <(git tag -l 'v*')
+          echo "Release $tag : « $nom », make_latest=$make_latest"
+          {
+            echo "tag=$tag"
+            echo "nom=$nom"
+            echo "make_latest=$make_latest"
+          } >>"$GITHUB_OUTPUT"
+
+      - name: Publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+          API: ${{ github.api_url }}/repos/${{ github.repository }}/releases
+          TAG: ${{ steps.notes.outputs.tag }}
+          NOM: ${{ steps.notes.outputs.nom }}
+          MAKE_LATEST: ${{ steps.notes.outputs.make_latest }}
+        run: |
+          reponse="$RUNNER_TEMP/reponse.json"
+          # <méthode> <url> [corps JSON] : code HTTP sur stdout, réponse dans $reponse
+          appel() {
+            local option_corps=()
+            if (($# == 3)); then option_corps=(--data "$3"); fi
+            curl -sS -o "$reponse" -w '%{http_code}' -X "$1" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "${option_corps[@]}" "$2"
+          }
+          echec() { echo "::error::$1 (HTTP $2) : $(jq -r '.message // empty' "$reponse" 2>/dev/null)"; exit 1; }
+          # make_latest : chaîne "true" ou "false" attendue par l'API
+          donnees="$(jq -n --arg name "$NOM" --rawfile body "$RUNNER_TEMP/notes.md" --arg ml "$MAKE_LATEST" \
+            '{name: $name, body: $body, make_latest: $ml}')"
+
+          code="$(appel GET "$API/tags/$TAG")"
+          case "$code" in
+            200)
+              id="$(jq -r '.id' "$reponse")"
+              code="$(appel PATCH "$API/$id" "$donnees")"
+              [[ "$code" == 200 ]] || echec "Mise à jour de la release $TAG refusée" "$code"
+              action="mise à jour"
+              ;;
+            404)
+              # Le tag existe déjà (événement push) : la release ne crée aucun tag
+              donnees="$(jq --arg tag "$TAG" '. + {tag_name: $tag, draft: false, prerelease: false}' <<<"$donnees")"
+              code="$(appel POST "$API" "$donnees")"
+              [[ "$code" == 201 ]] || echec "Création de la release $TAG refusée" "$code"
+              action="créée"
+              ;;
+            *) echec "Lecture de la release $TAG impossible" "$code" ;;
+          esac
+          url="$(jq -r '.html_url' "$reponse")"
+          echo "Release $TAG $action : $url"
+          echo "Release [$NOM]($url) $action (latest : $MAKE_LATEST)." >>"$GITHUB_STEP_SUMMARY"
