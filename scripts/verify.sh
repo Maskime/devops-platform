@@ -94,6 +94,58 @@ else
   ok "${#cles_secretes[@]} secret(s) de envs/.env.example masqué(s)"
 fi
 
+# 2 quater. Notes de release (scripts/ci/notes-release.sh, workflow release) : notes non vides pour chaque
+#           tag de version existant ; pour chaque version du CHANGELOG supérieure à 0.7.0 (convention du
+#           chapeau, docs/deploiement-github.md), première phrase du chapeau présente, en texte brut, de
+#           80 caractères au plus. Contrôle porté par la PR de publication : un tag poussé n'est plus
+#           déplaçable.
+section "notes de release"
+NOTES_RELEASE=scripts/ci/notes-release.sh
+NOTES_VERSION_CONVENTION=v0.7.0
+TITRE_MAX=80
+# shellcheck source=scripts/lib/version.sh
+source "$ROOT/scripts/lib/version.sh"
+nb_tags=0
+notes_ko=0
+while IFS= read -r t; do
+  [[ "$t" =~ $SEMVER_REGEX ]] || continue
+  nb_tags=$((nb_tags + 1))
+  if ! notes="$("$NOTES_RELEASE" "$t" 2>&1)" || [[ -z "$notes" ]]; then
+    ko "$t : notes de release vides ou en échec : $notes"; notes_ko=1
+  fi
+done < <(git tag -l 'v*')
+if ((nb_tags == 0)); then
+  ok "aucun tag de version (clone sans tags)"
+elif ((!notes_ko)); then
+  ok "$nb_tags tag(s) de version : notes de release produites"
+fi
+# Longueur en caractères : locale UTF-8 requise
+if [[ "$(LC_ALL=C.UTF-8 bash -c 'x=é; echo ${#x}')" != 1 ]]; then
+  ko "locale C.UTF-8 indisponible : longueur des titres de release non contrôlable"
+else
+  nb_versions=0
+  notes_ko=0
+  while IFS= read -r v; do
+    [[ "$(version_comparer "v$v" "$NOTES_VERSION_CONVENTION")" == 1 ]] || continue
+    nb_versions=$((nb_versions + 1))
+    if ! notes="$("$NOTES_RELEASE" "v$v" 2>&1)" || [[ -z "$notes" ]]; then
+      ko "CHANGELOG.md [$v] : notes de release vides ou en échec : $notes"; notes_ko=1
+      continue
+    fi
+    titre="$("$NOTES_RELEASE" --titre "v$v")"
+    phrase="${titre#"v$v — "}"
+    longueur="$(LC_ALL=C.UTF-8 bash -c 'echo ${#1}' _ "$phrase")"
+    if [[ "$titre" == "v$v" || -z "$phrase" ]]; then
+      ko "CHANGELOG.md [$v] : chapeau absent (première phrase courte attendue, titre de la release)"; notes_ko=1
+    elif [[ "$phrase" =~ ^[-*#\>] ]]; then
+      ko "CHANGELOG.md [$v] : le chapeau doit être un paragraphe de texte, pas « ${phrase:0:20}… »"; notes_ko=1
+    elif ((longueur > TITRE_MAX)); then
+      ko "CHANGELOG.md [$v] : première phrase du chapeau de $longueur caractères (max $TITRE_MAX) : « $phrase »"; notes_ko=1
+    fi
+  done < <(sed -nE 's/^## \[([0-9]+\.[0-9]+\.[0-9]+)\]( - .*)?$/\1/p' CHANGELOG.md)
+  ((notes_ko)) || ok "$nb_versions version(s) du CHANGELOG postérieure(s) à $NOTES_VERSION_CONVENTION contrôlée(s)"
+fi
+
 # 3. docker compose config pour chaque environnement (dont l'exemple), pour chaque mode TLS et pour chaque
 #    mode d'exposition ; tous les profils actifs (--profile '*') : services à profil, comme sonarqube-mcp,
 #    contrôlés aussi

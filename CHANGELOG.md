@@ -7,6 +7,13 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/spec/v2
 
 ## [Non publié]
 
+### Ajouté
+
+- Release GitHub publiée automatiquement au push d'un tag de version (workflow `release`,
+  `.github/workflows/release.yml`) : création ou mise à jour, notes tirées du `CHANGELOG.md` par
+  `scripts/ci/notes-release.sh`, *Latest* pour le plus haut tag seulement. `make verify` contrôle les
+  notes de chaque tag et le chapeau des nouvelles versions (`docs/deploiement-github.md`).
+
 ## [0.7.0] - 2026-11-30
 
 Montée de GitLab en 19.6.2. Prérequis : instance déjà en 19.5 (0.6.1 ou 0.6.2) et migrations
