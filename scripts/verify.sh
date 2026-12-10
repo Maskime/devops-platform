@@ -573,6 +573,35 @@ else
   ok "pas encore de compose.yml"
 fi
 
+# 3 septies. Politique de redémarrage : chaque service en `restart: unless-stopped` (relancé s'il plante,
+#            laissé arrêté au démarrage du serveur après un stop ; docs/serveur.md, reprise après
+#            interruption). Un service sans clé restart est signalé. Mêmes cibles que la section 3 quater.
+section "politique de redémarrage"
+if [[ -f compose.yml ]]; then
+  for cible in "${cibles[@]}"; do
+    decouper_cible "$cible"
+    if ! config="$(config_cible "$cible")"; then
+      ko "$CIBLE_LIBELLE : configuration illisible"; continue
+    fi
+    # Une ligne service:politique (vide si absente). Clés de service à 2 espaces, champs à 4.
+    mapfile -t ecarts < <(awk '
+      function sortir() { if (service != "" && politique != "unless-stopped") print service ":" politique; service = "" }
+      /^[^ ]/ { sortir(); dans_services = ($0 == "services:"); next }
+      !dans_services { next }
+      /^  [^ ]/ { sortir(); service = $1; sub(/:$/, "", service); politique = ""; next }
+      /^    restart:/ { politique = $2 }
+      END { sortir() }
+    ' <<<"$config")
+    if ((${#ecarts[@]})); then
+      ko "$CIBLE_LIBELLE : restart autre que unless-stopped (service:politique) : ${ecarts[*]}"
+    else
+      ok "$CIBLE_LIBELLE"
+    fi
+  done
+else
+  ok "pas encore de compose.yml"
+fi
+
 # 4. Chaque variable interpolée par compose est documentée dans envs/.env.example
 #    ($${…} = échappement compose, ignoré ; minuscules = variables shell des healthchecks)
 section "variables documentées"
