@@ -34,18 +34,24 @@ if ((${#sh_files[@]})); then
 else
   ok "aucun script"
 fi
-# Script de nettoyage embarqué dans host-prereqs.sh (heredoc PRUNE), installé tel quel sur les serveurs
-PRUNE_SOURCE=scripts/host-prereqs.sh
-if [[ -f "$PRUNE_SOURCE" ]]; then
-  prune_ligne="$(grep -n "<<'PRUNE'\$" "$PRUNE_SOURCE" | cut -d: -f1 | head -n1)"
-  prune_script="$(sed -n "/<<'PRUNE'\$/,/^PRUNE\$/{//!p}" "$PRUNE_SOURCE")"
-  if [[ -z "$prune_ligne" || "$prune_script" != '#!/usr/bin/env bash'* ]]; then
-    ko "$PRUNE_SOURCE : heredoc PRUNE introuvable ou sans shebang"
-  elif docker run --rm -i "$SHELLCHECK_IMAGE" -s bash - <<<"$prune_script"; then
-    ok "$PRUNE_SOURCE : script de nettoyage embarqué"
+# Scripts embarqués dans host-prereqs.sh (heredocs PRUNE : nettoyage, REPRISE : reprise après une
+# interruption), installés tels quels sur les serveurs
+HEREDOC_SOURCE=scripts/host-prereqs.sh
+heredoc_embarque() { # <marqueur> <libellé>
+  local ligne script
+  ligne="$(grep -n "<<'$1'\$" "$HEREDOC_SOURCE" | cut -d: -f1 | head -n1)"
+  script="$(sed -n "/<<'$1'\$/,/^$1\$/{//!p}" "$HEREDOC_SOURCE")"
+  if [[ -z "$ligne" || "$script" != '#!/usr/bin/env bash'* ]]; then
+    ko "$HEREDOC_SOURCE : heredoc $1 introuvable ou sans shebang"
+  elif docker run --rm -i "$SHELLCHECK_IMAGE" -s bash - <<<"$script"; then
+    ok "$HEREDOC_SOURCE : $2 embarqué"
   else
-    ko "$PRUNE_SOURCE : script de nettoyage embarqué (ligne N ci-dessus = ligne $((prune_ligne)) + N du fichier)"
+    ko "$HEREDOC_SOURCE : $2 embarqué (ligne N ci-dessus = ligne $ligne + N du fichier)"
   fi
+}
+if [[ -f "$HEREDOC_SOURCE" ]]; then
+  heredoc_embarque PRUNE "script de nettoyage"
+  heredoc_embarque REPRISE "script de reprise"
 fi
 
 # 2. yamllint (config relaxed : on vise les erreurs de syntaxe, pas le style)
