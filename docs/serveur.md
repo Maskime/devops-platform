@@ -2,7 +2,8 @@
 
 `scripts/host-prereqs.sh` installe et règle sur un serveur neuf tout ce dont la plateforme a besoin :
 Docker Engine et le plugin Compose, `vm.max_map_count` pour SonarQube, un `/etc/docker/daemon.json`
-borné, l'ouverture des ports dans le pare-feu et un nettoyage Docker quotidien. Il est **idempotent** : chaque étape contrôle l'état
+borné, l'ouverture des ports dans le pare-feu, un nettoyage Docker quotidien et la reprise des projets
+Compose après un redémarrage du serveur. Il est **idempotent** : chaque étape contrôle l'état
 avant d'agir, une nouvelle exécution n'affiche que des `✔` et termine par « 0 modification(s) ».
 
 ## Exécution
@@ -19,6 +20,7 @@ ssh -t <serveur> sudo bash /tmp/host-prereqs.sh --port-ssh-gitlab 2222
 | `--port-ssh-gitlab <port>` | Port SSH de GitLab publié sur l'hôte : reprendre `GITLAB_SSH_PORT` de `envs/<env>.env` (défaut : 2222) |
 | `--sans-https` | N'ouvre pas 443 : instance en `TLS_MODE=none` |
 | `--redemarrer-docker` | Autorise le redémarrage de Docker pour appliquer `daemon.json` même si des conteneurs tournent |
+| `--reprise-projet <projet>` | Active aussi la [reprise après une interruption](#reprise-après-une-interruption) d'un autre projet Compose, par exemple le frontal d'hôte (`--reprise-projet frontal`). Répétable |
 | `-h`, `--aide` | Aide |
 
 Chaque ligne de sortie est `✔` (déjà conforme), `➜` (modifié) ou `⚠` (à traiter par l'opérateur,
@@ -140,6 +142,68 @@ démarrée :
   respecte le masque ; `systemctl unmask` puis une relance du script le réactivent.
 - **Modification** : le script et les unités sont réécrits par `host-prereqs.sh`. Toute modification
   se fait dans le repo, pas sur le serveur.
+
+### Reprise après une interruption
+
+Après une coupure ou un redémarrage du serveur, Docker relance seul les conteneurs : tous les services
+sont en `restart: unless-stopped`. Il les relance en parallèle, sans tenir compte des `depends_on`.
+Le script installe `/usr/local/sbin/devops-platform-reprise` et l'unité template
+`devops-platform-reprise@.service` (dans `/usr/local/lib/systemd/system/`). Il en active une instance
+par projet Compose : `devops-platform` toujours, plus un projet par option `--reprise-projet`.
+Chaque instance juge son propre projet : un projet en échec ne marque pas les autres.
+
+Au démarrage, après Docker, chaque instance :
+
+1. attend que les conteneurs du projet soient sains : `healthy`, ou démarrés s'ils n'ont pas de
+   healthcheck (Loki) ;
+2. relance, dans l'ordre des `depends_on` (une fois leurs dépendances satisfaites), les conteneurs
+   que Docker n'a pas pu démarrer, et ceux qui restent `unhealthy` alors qu'ils ont des dépendances.
+   Trois tentatives au plus par conteneur, à deux minutes d'écart. Un conteneur `unhealthy` sans
+   dépendance (GitLab, PostgreSQL) n'est pas relancé, l'ordre de démarrage n'étant pas en cause :
+   il est signalé dans le journal ;
+3. se termine en succès quand tout est sain, ou en échec au bout du délai (15 min), en nommant les
+   services en défaut.
+
+Rien n'est fait à l'extinction : Docker arrête les conteneurs comme d'habitude.
+
+| État (`systemctl status devops-platform-reprise@<projet>`) | Signification |
+|---|---|
+| `active (running)` | Attente de la convergence, au démarrage ou après une relance manuelle |
+| `active (exited)` | Projet sain, ou arrêté volontairement, ou absent de l'hôte (voir le journal) |
+| `failed` | Projet non convergé au bout du délai : visible dans `systemctl --failed` |
+
+**Arrêts volontaires respectés :**
+- **Projet entier** (`make stop`, `docker compose stop`) : il reste arrêté au redémarrage du
+  serveur, l'unité le journalise et se termine en succès. Après `make down`, il n'y a plus de
+  conteneurs : rien à reprendre.
+- **Un service seul** (`docker compose stop gitlab-runner`) : il reste arrêté et l'unité ne l'attend
+  pas. Docker enregistre l'arrêt manuel dans son état interne, que le script lit en root.
+- **Conteneur en `restart: always`** (projet ajouté par `--reprise-projet`) : Docker le relance au
+  démarrage même après un stop. Le script le signale (`⚠`) : passer ces services en `unless-stopped`.
+
+**Exploitation :**
+- **Journal** : `journalctl -u devops-platform-reprise@<projet>`. Les échecs seuls :
+  `journalctl -p err -u devops-platform-reprise@<projet>`.
+- **Vérification immédiate**, sans redémarrer le serveur :
+  `systemctl restart devops-platform-reprise@<projet>`, puis `journalctl -fu …`. La commande rend
+  la main aussitôt. `start` est sans effet sur une unité déjà `active`.
+- **Délai de convergence** : 15 min par défaut, à ajuster par drop-in pour un projet
+  (`systemctl edit devops-platform-reprise@<projet>`) ou pour tous
+  (`systemctl edit devops-platform-reprise@.service`) :
+  ```ini
+  [Service]
+  Environment=DELAI=30m
+  ```
+  Valeurs `<n>s`, `<n>m` ou `<n>h`. Au-delà de 6 h, relever aussi `RuntimeMaxSec`, la borne de
+  l'unité.
+- **Projet déclaré mais absent** (aucun conteneur, par exemple un serveur pas encore déployé) :
+  signalé dans le journal, sans échec. Les projets non déclarés ne sont jamais touchés.
+- **Redémarrage de Docker** (`systemctl restart docker`, mise à jour) : l'unité dépend de Docker,
+  la vérification est donc relancée.
+- **Désactivation** : `systemctl disable devops-platform-reprise@<projet>`. Le script n'active pas
+  un projet absent de ses options mais ne le désactive pas non plus, il le liste. Pour la
+  plateforme, `systemctl mask devops-platform-reprise@devops-platform`, respecté par le script.
+- **Docker arrêté** : l'unité ne démarre pas, et ne relance jamais Docker.
 
 ## Mise à jour de Docker
 

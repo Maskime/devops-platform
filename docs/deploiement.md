@@ -268,6 +268,16 @@ poste ; `make deploy` redémarre les mêmes conteneurs.
 
 `make deploy` relance l'instance à l'identique.
 
+**Redémarrage du serveur** (coupure, reboot) : tous les services sont en `restart: unless-stopped`.
+
+- Une instance démarrée revient seule. L'unité `devops-platform-reprise@devops-platform` (installée
+  par `scripts/host-prereqs.sh`) attend qu'elle soit saine et relance dans l'ordre les services
+  restés en défaut. Sinon elle passe en `failed` au bout de 15 min ([Reprise après une
+  interruption](serveur.md#reprise-après-une-interruption)).
+- Une instance arrêtée par `make stop` reste arrêtée, comme un service arrêté seul. L'unité
+  l'indique dans son journal sans échouer.
+- Après `make down`, il n'y a plus rien à relancer.
+
 **Instance distante** (`DEPLOY_SSH` défini) : avant tout contact avec le serveur, `make stop` et
 `make down` affichent l'instance et son hôte, puis demandent de **retaper le nom de l'instance** ; toute
 autre réponse annule.

@@ -13,6 +13,25 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/spec/v2
   `.github/workflows/release.yml`) : création ou mise à jour, notes tirées du `CHANGELOG.md` par
   `scripts/ci/notes-release.sh`, *Latest* pour le plus haut tag seulement. `make verify` contrôle les
   notes de chaque tag et le chapeau des nouvelles versions (`docs/deploiement-github.md`).
+- Reprise automatique après une interruption du serveur. `scripts/host-prereqs.sh` installe l'unité
+  systemd template `devops-platform-reprise@.service`, activée pour la plateforme et pour chaque
+  `--reprise-projet <projet>` (par exemple le frontal d'hôte). Au démarrage, elle attend que le projet
+  soit sain et relance dans l'ordre des `depends_on` les conteneurs restés en défaut. Elle passe en
+  `failed` au bout de 15 min (délai surchargeable par drop-in) et respecte les arrêts volontaires
+  (`docs/serveur.md`).
+
+### Modifié
+
+- GitLab, GitLab Runner, SonarQube et sa base PostgreSQL passent de `restart: always` à
+  `restart: unless-stopped`, comme les autres services : une instance arrêtée par `make stop` le
+  reste après un redémarrage du serveur. `make verify` contrôle la politique de chaque service.
+
+### Migration
+
+- `make deploy ENV=<env>` recrée ces quatre services : GitLab est indisponible quelques minutes, et
+  le runner attend la fin des jobs en cours. Ensuite, relancer `scripts/host-prereqs.sh` en root sur
+  le serveur, avec `--reprise-projet <projet>` pour chaque autre projet Compose à reprendre (frontal
+  d'hôte), pour installer l'unité de reprise.
 
 ## [0.7.0] - 2026-11-30
 
