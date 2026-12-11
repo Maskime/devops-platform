@@ -7,6 +7,11 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/spec/v2
 
 ## [Non publié]
 
+## [0.8.0] - 2026-12-11
+
+Reprise automatique de l'instance après un redémarrage du serveur.
+Le déploiement recrée GitLab, son runner, SonarQube et sa base (voir *Migration*).
+
 ### Ajouté
 
 - Release GitHub publiée automatiquement au push d'un tag de version (workflow `release`,
@@ -697,7 +702,8 @@ Base de référence : extraction à l'identique de l'infrastructure de Software 
 
 - Portainer passe à la variante `2.45.1-alpine` (même version) pour permettre un healthcheck.
 
-[Non publié]: https://github.com/Maskime/devops-platform/compare/v0.7.0...HEAD
+[Non publié]: https://github.com/Maskime/devops-platform/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/Maskime/devops-platform/releases/tag/v0.8.0
 [0.7.0]: https://github.com/Maskime/devops-platform/releases/tag/v0.7.0
 [0.6.2]: https://github.com/Maskime/devops-platform/releases/tag/v0.6.2
 [0.6.1]: https://github.com/Maskime/devops-platform/releases/tag/v0.6.1
