@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Prépare un serveur pour la plateforme : Docker Engine + plugin Compose, vm.max_map_count (SonarQube),
 # /etc/docker/daemon.json borné (rotation des logs, cache de build), ports du pare-feu (ufw, firewalld),
-# nettoyage Docker quotidien (script devops-platform-prune et timer systemd).
+# nettoyage Docker quotidien (script devops-platform-prune et timer systemd), reprise des projets Compose
+# après un démarrage du serveur (script devops-platform-reprise et unité template systemd).
 # Idempotent : chaque étape contrôle l'état avant d'agir ; une ré-exécution ne modifie rien.
 # Autonome (aucun autre fichier du repo requis), exécuté sur le serveur en root. Documentation :
 # docs/serveur.md.
 #
 # Usage : sudo bash host-prereqs.sh [--port-ssh-gitlab <port>] [--sans-https] [--redemarrer-docker]
+#                                   [--reprise-projet <projet>]…
 set -euo pipefail
 
 # Sorties analysées (ufw, apt, sysctl) en anglais et tri des noms de fichiers en ordre octet
@@ -29,10 +31,16 @@ readonly PAQUETS_PREREQUIS=(ca-certificates curl gnupg jq)
 readonly PRUNE_SCRIPT=/usr/local/sbin/devops-platform-prune
 # Hors de /etc/systemd/system : systemctl mask (désactivation par l'opérateur) y pose son lien
 readonly PRUNE_UNITE=/usr/local/lib/systemd/system/devops-platform-prune
+readonly REPRISE_SCRIPT=/usr/local/sbin/devops-platform-reprise
+# Unité template : une instance par projet Compose (devops-platform-reprise@<projet>.service)
+readonly REPRISE_UNITE=/usr/local/lib/systemd/system/devops-platform-reprise@.service
+readonly PROJET_PLATEFORME=devops-platform
 
 port_ssh_gitlab=2222
 https=1
 redemarrer_docker=0
+# Projets Compose repris au démarrage : la plateforme, puis ceux de --reprise-projet
+reprise_projets=("$PROJET_PLATEFORME")
 os_id="" os_codename=""
 modifications=0
 alertes=()
@@ -49,13 +57,16 @@ Usage : sudo bash host-prereqs.sh [options]
 
 Prépare le serveur pour la plateforme (idempotent) : Docker Engine et plugin Compose,
 vm.max_map_count, /etc/docker/daemon.json, ports du pare-feu (ufw ou firewalld actif),
-nettoyage Docker quotidien (devops-platform-prune.timer ; le masquer pour le désactiver).
+nettoyage Docker quotidien (devops-platform-prune.timer ; le masquer pour le désactiver),
+reprise des projets Compose après un démarrage du serveur (devops-platform-reprise@<projet>.service).
 
 Options :
   --port-ssh-gitlab <port>  Port SSH de GitLab publié sur l'hôte (GITLAB_SSH_PORT, défaut : 2222)
   --sans-https              N'ouvre pas 443 (instance en TLS_MODE=none)
   --redemarrer-docker       Autorise le redémarrage de Docker pour appliquer daemon.json même si des
                             conteneurs tournent (ils sont arrêtés puis relancés selon leur politique)
+  --reprise-projet <projet> Active aussi la reprise au démarrage d'un autre projet Compose (ex. : le
+                            frontal d'hôte) ; répétable. La plateforme (devops-platform) l'est toujours
   -h, --aide                Affiche cette aide
 EOF
 }
@@ -75,6 +86,15 @@ installer_fichier() { # <temporaire> <destination> <mode>
   mv -f "$1" "$2"
 }
 
+# Ajoute un projet Compose à reprendre (règle de nommage de Compose ; doublons ignorés)
+ajouter_projet() { # <projet>
+  [[ "$1" =~ ^[a-z0-9][a-z0-9_-]*$ ]] \
+    || erreur "--reprise-projet : nom de projet Compose attendu (minuscules, chiffres, - et _) ($1)"
+  local p
+  for p in "${reprise_projets[@]}"; do [[ "$p" == "$1" ]] && return 0; done
+  reprise_projets+=("$1")
+}
+
 lire_options() {
   while (($#)); do
     case "$1" in
@@ -84,6 +104,10 @@ lire_options() {
       --port-ssh-gitlab=*) port_ssh_gitlab="${1#*=}" ;;
       --sans-https) https=0 ;;
       --redemarrer-docker) redemarrer_docker=1 ;;
+      --reprise-projet)
+        (($# >= 2)) || erreur "--reprise-projet attend un nom de projet Compose"
+        ajouter_projet "$2"; shift ;;
+      --reprise-projet=*) ajouter_projet "${1#*=}" ;;
       -h | --aide | --help) aide; exit 0 ;;
       *) aide >&2; erreur "option inconnue : $1" ;;
     esac
@@ -607,6 +631,354 @@ nettoyage_planifie() {
   fi
 }
 
+# --- Étape 6 : reprise après une interruption du serveur ----------------------------------------------
+
+# Script installé sur le serveur : copie générée, à modifier ici uniquement (linté par verify.sh, qui
+# extrait ce heredoc). Source : les conteneurs existants du projet (labels com.docker.compose.*), l'hôte
+# d'une instance distante n'ayant ni fichiers compose ni fichier d'instance.
+contenu_reprise() {
+  cat <<'REPRISE'
+#!/usr/bin/env bash
+# Reprise d'un projet Compose après un démarrage du serveur (installé par host-prereqs.sh, ne pas
+# modifier : relancer host-prereqs.sh). Lancé au démarrage par devops-platform-reprise@<projet>.service ;
+# journal : journalctl -u devops-platform-reprise@<projet>. Documentation : docs/serveur.md du repo
+# devops-platform.
+#
+# Docker a déjà relancé les conteneurs (politique restart) : le script attend que le projet converge,
+# relance dans l'ordre des depends_on les conteneurs qui n'ont pas pu démarrer ou restent unhealthy,
+# et échoue (code 1) si le projet n'a pas convergé au bout du délai. Un conteneur arrêté à la main est
+# respecté ; un projet entièrement arrêté (make stop, docker compose stop) n'est pas touché.
+#
+# Usage : devops-platform-reprise --delai <durée> <projet>
+set -euo pipefail
+export LC_ALL=C
+command -v jq >/dev/null || { echo "<3>Erreur : jq requis (installé par host-prereqs.sh)" >&2; exit 2; }
+
+# Secondes : fenêtre laissée à Docker pour relancer les conteneurs, intervalle de sondage, écart
+# minimal entre deux relances d'un conteneur, délai d'arrêt d'un conteneur relancé, borne d'une
+# commande docker
+readonly GRACE=20 PAS=10 ECART_RELANCES=120 ARRET=60 TIMEOUT_DOCKER=180
+readonly RELANCES_MAX=3
+readonly LABEL_PROJET=com.docker.compose.project
+
+delai="" projet=""
+
+aide() {
+  cat <<'EOF'
+Usage : devops-platform-reprise --delai <durée> <projet>
+
+Attend que les conteneurs du projet Compose <projet> soient sains (healthy, ou démarrés sans
+healthcheck), relance dans l'ordre des depends_on ceux qui n'ont pas pu démarrer ou restent
+unhealthy, et échoue si le projet n'a pas convergé au bout du délai.
+
+Options :
+  --delai <durée>  Délai de convergence : <n>s, <n>m ou <n>h
+  -h, --aide       Affiche cette aide
+EOF
+}
+
+# Préfixes de priorité sd-daemon : avertissements et échecs filtrables (journalctl -p warning)
+info() { echo "$*"; }
+avertir() { echo "<4>⚠ $*" >&2; }
+signaler() { echo "<3>✖ $*" >&2; }
+erreur() { echo "<3>Erreur : $*" >&2; exit 2; }
+
+while (($#)); do
+  case "$1" in
+    --delai) (($# >= 2)) || erreur "--delai attend une durée"; delai="$2"; shift ;;
+    --delai=*) delai="${1#*=}" ;;
+    -h | --aide | --help) aide; exit 0 ;;
+    -*) aide >&2; erreur "option inconnue : $1" ;;
+    *) [[ -z "$projet" ]] || erreur "un seul projet attendu ($projet, $1)"; projet="$1" ;;
+  esac
+  shift
+done
+[[ -n "$projet" ]] || { aide >&2; erreur "projet Compose attendu"; }
+[[ "$projet" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || erreur "nom de projet Compose invalide : $projet"
+[[ "$delai" =~ ^([0-9]+)([smh])$ ]] || erreur "--delai : durée <n>s, <n>m ou <n>h attendue (« $delai »)"
+case "${BASH_REMATCH[2]}" in
+  s) delai_s="${BASH_REMATCH[1]}" ;;
+  m) delai_s=$((BASH_REMATCH[1] * 60)) ;;
+  h) delai_s=$((BASH_REMATCH[1] * 3600)) ;;
+esac
+
+# Une seule exécution par projet (démarrage et lancement manuel)
+verrous=/run
+[[ -w "$verrous" ]] || verrous="${XDG_RUNTIME_DIR:-/tmp}"
+exec 9>"$verrous/devops-platform-reprise-$projet.lock"
+flock -n 9 || erreur "reprise du projet $projet déjà en cours"
+
+# Conteneurs du projet (hors one-off : docker compose run), une ligne chacun :
+# id|service|statut|santé|politique|code|depends_on|erreur (JSON, en dernier : texte libre)
+inventaire() {
+  local ids
+  mapfile -t ids < <(timeout "$TIMEOUT_DOCKER" docker ps -aq --no-trunc --filter "label=$LABEL_PROJET=$projet" \
+    --filter label=com.docker.compose.oneoff=False)
+  ((${#ids[@]})) || return 0
+  # Un conteneur supprimé entre-temps (make deploy, make down) est ignoré. jq plutôt qu'un format Go :
+  # un champ absent (State.Health sans healthcheck) y est une valeur nulle, jamais une erreur.
+  { timeout "$TIMEOUT_DOCKER" docker inspect --type container "${ids[@]}" 2>/dev/null || true; } | jq -r '
+    .[] | [.Id, (.Config.Labels["com.docker.compose.service"] // ""), .State.Status,
+      (.State.Health.Status // "none"), (.HostConfig.RestartPolicy.Name // ""), (.State.ExitCode | tostring),
+      (.Config.Labels["com.docker.compose.depends_on"] // ""), (.State.Error // "" | tojson)] | join("|")'
+}
+
+# Arrêt manuel d'un conteneur (docker stop, docker compose stop), enregistré par Docker dans son état
+# interne (lisible en root) : true, false, ou vide si illisible
+racine_docker="$(timeout "$TIMEOUT_DOCKER" docker info -f '{{.DockerRootDir}}' 2>/dev/null || true)"
+arret_manuel() { # <id>
+  jq -r '.HasBeenManuallyStopped // empty' "$racine_docker/containers/$1/config.v2.json" 2>/dev/null || true
+}
+
+# Classe d'un conteneur : sain, termine (one-shot sorti en succès), en_cours, echec_demarrage,
+# unhealthy, arrete (arrêté à la main, respecté). Docker relance seul un conteneur qui plante : un
+# conteneur à relancer (always, unless-stopped) arrêté sans l'avoir été à la main n'a pas pu démarrer
+# (au démarrage du serveur, par exemple). Sans accès à l'état interne, seule une erreur de démarrage
+# enregistrée par Docker le signale.
+classer() { # <statut> <santé> <politique> <code> <erreur JSON> <arrêt manuel : true, false ou vide>
+  case "$1" in
+    running)
+      case "$2" in
+        healthy | none) echo sain ;;
+        unhealthy) echo unhealthy ;;
+        *) echo en_cours ;;
+      esac ;;
+    restarting | removing) echo en_cours ;;
+    exited | created | dead)
+      if [[ "$5" != '""' ]]; then
+        echo echec_demarrage
+      elif [[ "$1" != created && "$6" == false && ("$3" == always || "$3" == unless-stopped) ]]; then
+        echo echec_demarrage
+      elif [[ "$3" != always && "$3" != unless-stopped && "$1" == exited && "$4" == 0 ]]; then
+        echo termine
+      else
+        echo arrete
+      fi ;;
+    *) echo arrete ;;
+  esac
+}
+
+declare -A relances=() derniere=() signales=()
+declare -A classe=() service=() depends=() etat=()
+declare -A svc_running=() svc_sain=() svc_termine=() svc_present=()
+ids=()
+
+# Lit l'inventaire dans les tableaux ci-dessus
+lire_etat() {
+  classe=() service=() depends=() etat=() svc_running=() svc_sain=() svc_termine=() svc_present=() ids=()
+  local id svc statut sante politique code deps err c
+  while IFS='|' read -r id svc statut sante politique code deps err; do
+    [[ -n "$id" ]] || continue
+    c="$(classer "$statut" "$sante" "$politique" "$code" "$err" "$(arret_manuel "$id")")"
+    ids+=("$id")
+    classe[$id]="$c" service[$id]="$svc" depends[$id]="$deps"
+    etat[$id]="$statut"
+    [[ "$statut" != running || "$sante" == none ]] || etat[$id]+=" ($sante)"
+    # Erreur de démarrage enregistrée par Docker, abrégée
+    [[ "$err" == '""' ]] || etat[$id]+=", erreur : ${err:0:160}"
+    svc_present[$svc]=1
+    : "${svc_running[$svc]:=1}" "${svc_sain[$svc]:=1}" "${svc_termine[$svc]:=1}"
+    [[ "$statut" == running ]] || svc_running[$svc]=0
+    [[ "$c" == sain ]] || svc_sain[$svc]=0
+    [[ "$c" == termine ]] || svc_termine[$svc]=0
+  done < <(inventaire)
+}
+
+# Vrai si les dépendances du conteneur sont satisfaites selon leur condition (label depends_on :
+# service:condition:restart,…) ; une dépendance sans conteneur (profil inactif) est ignorée
+dependances_ok() { # <id>
+  local dep svc cond
+  local -a liste
+  IFS=, read -r -a liste <<<"${depends[$1]}"
+  for dep in "${liste[@]}"; do
+    svc="${dep%%:*}" cond="${dep#*:}" cond="${cond%%:*}"
+    [[ -n "$svc" && -n "${svc_present[$svc]:-}" ]] || continue
+    case "$cond" in
+      service_started) [[ "${svc_running[$svc]}" == 1 ]] || return 1 ;;
+      service_completed_successfully) [[ "${svc_termine[$svc]}" == 1 ]] || return 1 ;;
+      *) [[ "${svc_sain[$svc]}" == 1 ]] || return 1 ;;
+    esac
+  done
+}
+
+# Relance un conteneur qui n'a pas pu démarrer ou reste unhealthy, si ses dépendances le permettent
+relancer() { # <id>
+  local id="$1" svc="${service[$1]}" n="${relances[$1]:-0}"
+  dependances_ok "$id" || return 0
+  ((n < RELANCES_MAX)) || return 0
+  ((SECONDS - ${derniere[$id]:-0} >= ECART_RELANCES || n == 0)) || return 0
+  if [[ "${classe[$id]}" == unhealthy && -z "${depends[$id]}" ]]; then
+    # Sans dépendance, l'ordre de démarrage n'est pas en cause : un redémarrage interromprait une
+    # migration ou une restauration en cours
+    if [[ -z "${signales[$id]:-}" ]]; then
+      avertir "$svc unhealthy (sans dépendance) : non relancé, à examiner"
+      signales[$id]=1
+    fi
+    return 0
+  fi
+  relances[$id]=$((n + 1)) derniere[$id]=$SECONDS
+  info "Relance de $svc (${etat[$id]}), tentative $((n + 1))/$RELANCES_MAX"
+  if [[ "${classe[$id]}" == unhealthy ]]; then
+    timeout "$TIMEOUT_DOCKER" docker restart -t "$ARRET" "$id" >/dev/null || avertir "relance de $svc en échec" # check-noms: id
+  else
+    timeout "$TIMEOUT_DOCKER" docker start "$id" >/dev/null || avertir "démarrage de $svc en échec" # check-noms: id
+  fi
+}
+
+info "Reprise du projet Compose $projet : attente de la convergence (délai $delai)"
+debut=$SECONDS
+echeance=$((SECONDS + delai_s))
+attente_precedente=""
+while :; do
+  lire_etat
+  if ((${#ids[@]} == 0)); then
+    if ((SECONDS - debut < GRACE)); then
+      # Rien du tout au premier passage : projet absent de l'hôte
+      avertir "projet $projet introuvable sur cet hôte (aucun conteneur) : rien à reprendre"
+    else
+      info "Plus aucun conteneur du projet $projet (make down ?) : rien à reprendre"
+    fi
+    exit 0
+  fi
+
+  actifs=0 attendus=() en_attente=()
+  for id in "${ids[@]}"; do
+    case "${classe[$id]}" in
+      arrete) continue ;;
+      termine) ;;
+      *) actifs=$((actifs + 1)) ;;
+    esac
+    attendus+=("$id")
+    [[ "${classe[$id]}" == sain || "${classe[$id]}" == termine ]] || en_attente+=("$id")
+  done
+
+  # Aucun conteneur démarré ni en échec : projet arrêté volontairement, avant ou pendant la reprise
+  if ((actifs == 0)); then
+    if ((SECONDS - debut < GRACE)); then sleep 5; continue; fi
+    info "Projet $projet arrêté (make stop, docker compose stop) : rien à reprendre"
+    exit 0
+  fi
+
+  if ((${#en_attente[@]} == 0)); then
+    info "Projet $projet sain : ${#attendus[@]} conteneur(s) healthy ou démarré(s) sans healthcheck, en $((SECONDS - debut)) s"
+    exit 0
+  fi
+
+  if ((SECONDS >= echeance)); then
+    signaler "Projet $projet non convergé au bout de $delai, service(s) en défaut :"
+    for id in "${en_attente[@]}"; do
+      signaler "  ${service[$id]} : ${etat[$id]}, relancé ${relances[$id]:-0} fois"
+    done
+    exit 1
+  fi
+
+  # Liste des services attendus, journalisée quand elle change
+  attente=""
+  for id in "${en_attente[@]}"; do attente+="${service[$id]} (${etat[$id]}) "; done
+  if [[ "$attente" != "$attente_precedente" ]]; then
+    info "En attente : $attente"
+    attente_precedente="$attente"
+  fi
+
+  for id in "${en_attente[@]}"; do
+    case "${classe[$id]}" in
+      echec_demarrage | unhealthy) relancer "$id" ;;
+    esac
+  done
+  sleep "$PAS"
+done
+REPRISE
+}
+
+contenu_unite_reprise() {
+  # Heredoc littéral : ${DELAI} est développé par systemd, pas par ce script
+  cat <<'EOF'
+# Géré par host-prereqs.sh (devops-platform)
+# Unité template : l'instance est le nom du projet Compose (%i tel quel : %I changerait les - en /)
+[Unit]
+Description=Reprise du projet Compose %i après un démarrage du serveur
+Documentation=https://github.com/Maskime/devops-platform/blob/main/docs/serveur.md
+# Requisite (et non Requires) : ne démarre jamais Docker s'il a été arrêté
+Requisite=docker.service
+After=docker.service
+
+[Service]
+# exec et non oneshot : l'attente ne retarde pas multi-user.target ; active une fois terminée en succès
+Type=exec
+RemainAfterExit=yes
+# Délai de convergence, surchargeable par drop-in : systemctl edit devops-platform-reprise@<projet>
+Environment=DELAI=15m
+ExecStart=/usr/local/sbin/devops-platform-reprise --delai ${DELAI} %i
+# Filet si le script restait bloqué (sans effet une fois terminé)
+RuntimeMaxSec=6h
+
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+
+# Instances activées (liens posés par systemctl enable), une par ligne
+instances_activees() {
+  local lien n
+  shopt -s nullglob
+  for lien in /etc/systemd/system/*.wants/devops-platform-reprise@*.service; do
+    n="${lien##*/devops-platform-reprise@}"
+    echo "${n%.service}"
+  done | sort -u
+  shopt -u nullglob
+}
+
+reprise_apres_interruption() {
+  local change=0
+  install -d -m 0755 "${REPRISE_SCRIPT%/*}" "${REPRISE_UNITE%/*}"
+  if installer_contenu "$(contenu_reprise)" "$REPRISE_SCRIPT" 0755; then
+    modifie "script de reprise : $REPRISE_SCRIPT"
+  else
+    conforme "script de reprise : $REPRISE_SCRIPT"
+  fi
+  if installer_contenu "$(contenu_unite_reprise)" "$REPRISE_UNITE" 0644; then
+    change=1; modifie "unité : $REPRISE_UNITE"
+  else
+    conforme "unité : $REPRISE_UNITE"
+  fi
+  ((change)) && systemctl daemon-reload
+
+  local p unite etat always
+  for p in "${reprise_projets[@]}"; do
+    unite="devops-platform-reprise@$p.service"
+    etat="$(systemctl is-enabled "$unite" 2>/dev/null || true)"
+    if [[ "$etat" == masked ]]; then
+      conforme "$unite masqué : reprise désactivée par l'opérateur (systemctl unmask $unite pour la réactiver)"
+      continue
+    fi
+    if [[ "$etat" == enabled ]]; then
+      conforme "$unite activé au démarrage"
+    else
+      systemctl enable --quiet "$unite"
+      modifie "$unite activé au démarrage"
+    fi
+    if [[ -z "$(docker ps -aq --filter "label=com.docker.compose.project=$p")" ]]; then
+      # Serveur neuf (plateforme pas encore déployée) : l'unité le signalera au démarrage
+      conforme "projet $p : aucun conteneur sur cet hôte (pas encore déployé ?), signalé au démarrage par l'unité"
+      continue
+    fi
+    always="$(docker ps -aq --filter "label=com.docker.compose.project=$p" \
+      | xargs -r docker inspect --type container --format '{{if eq .HostConfig.RestartPolicy.Name "always"}}{{index .Config.Labels "com.docker.compose.service"}}{{end}}' \
+      | sed '/^$/d' | sort -u | paste -sd ' ' -)"
+    if [[ -n "$always" ]]; then
+      alerte "projet $p : service(s) en restart: always ($always), relancés au démarrage même après un stop : passer en unless-stopped"
+    fi
+  done
+
+  local autres=()
+  mapfile -t autres < <(instances_activees)
+  for p in "${autres[@]}"; do
+    local demande=0 q
+    for q in "${reprise_projets[@]}"; do [[ "$q" == "$p" ]] && demande=1; done
+    ((demande)) || conforme "également activé : devops-platform-reprise@$p.service (désactiver : systemctl disable devops-platform-reprise@$p.service)"
+  done
+}
+
 main() {
   lire_options "$@"
   controles "$@"
@@ -643,6 +1015,9 @@ main() {
 
   titre "Nettoyage Docker planifié"
   nettoyage_planifie
+
+  titre "Reprise après une interruption du serveur"
+  reprise_apres_interruption
 
   echo
   echo "Prérequis : $modifications modification(s)."

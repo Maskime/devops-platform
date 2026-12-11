@@ -80,7 +80,7 @@ documentée dans [`envs/.env.example`](envs/.env.example). Les principaux régla
 | Page | Sujet |
 |---|---|
 | [Installation pas à pas](docs/installation.md) | Instance vierge de bout en bout : prérequis (serveur, DNS, ports, ressources), choix du `TLS_MODE`, `init` → `host-prereqs` → `deploy` → `bootstrap` → `smoke`, dépannage |
-| [Préparation d'un serveur](docs/serveur.md) | `scripts/host-prereqs.sh` : Docker, `vm.max_map_count`, `daemon.json`, pare-feu, nettoyage Docker planifié |
+| [Préparation d'un serveur](docs/serveur.md) | `scripts/host-prereqs.sh` : Docker, `vm.max_map_count`, `daemon.json`, pare-feu, nettoyage Docker planifié, reprise après une interruption du serveur |
 | [Déploiement](docs/deploiement.md) | `make deploy` / `status` / `stop` / `down`, serveur distant (`DEPLOY_SSH`), copie de la config, version déployée et retour arrière |
 | [Déploiement depuis GitHub Actions](docs/deploiement-github.md) | Workflow `deploy` : déploiement au push d'un tag de version (`INSTANCES_TAG`), procédure de release, release GitHub automatique (workflow `release`), `status` manuel, environnement GitHub protégé, ruleset des tags, clé SSH dédiée, `known_hosts`, secrets, masquage des logs, exposition SSH |
 | [Passage en mode distant](docs/passage-distant.md) | Instance installée en local pilotée désormais par `DEPLOY_SSH` : sauvegarde, configuration montée depuis `DEPLOY_DIR`, services recréés, plus de `make deploy` local |
