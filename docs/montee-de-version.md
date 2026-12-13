@@ -57,6 +57,27 @@ Images d'outillage, épinglées en dur dans les scripts (variables `*_IMAGE`, co
 (`scripts/smoke/projet/.gitlab-ci.yml`) et dans l'exemple de [`analyse-sonarqube.md`](analyse-sonarqube.md) :
 les monter ensemble.
 
+## Veille des versions (Renovate)
+
+Renovate (instance self-hosted de l'opérateur, une exécution par nuit) ouvre une PR par nouvelle version :
+chaque PR est relue et fusionnée à la main, puis suit la procédure ci-dessous. Configuration :
+`renovate.json`.
+
+- **Images compose** : le défaut `${<NOM>_VERSION:-<tag>}` du fichier compose et, dans la même PR, la ligne
+  `#<NOM>_VERSION=` de `envs/.env.example` avec son commentaire `[optionnel — défaut : …]`. Les lignes de
+  `envs/.env.example` sont repérées par un marqueur `# renovate: datasource=docker depName=<image>` placé
+  au-dessus du commentaire « défaut » : **toute nouvelle image compose reçoit son marqueur**, avec le même
+  nom d'image que dans le fichier compose (sinon les deux fichiers divergent et `scripts/check-images.sh`
+  échoue).
+- **Images d'outillage** (variables `*_IMAGE` des scripts), image du pipeline de smoke test et ses exemples
+  dans `docs/`, actions GitHub (non majeures regroupées en une PR).
+- `gitlab/gitlab-ce` et `gitlab/gitlab-runner` dans la même PR ; une **mineure** GitLab n'arrive qu'après
+  approbation dans le Dependency Dashboard (issue du dépôt), comme toute **majeure** : vérifier d'abord le
+  [chemin de mise à jour](#gitlab-ce).
+- nginx : branche *stable* seulement. Digests (busybox, yamllint) : au plus une PR par mois.
+- Une instance qui surcharge une version dans `envs/<env>.env` n'est pas suivie : sa surcharge reste à
+  mettre à jour à la main. Le `CHANGELOG.md` est complété par l'opérateur à la release.
+
 ## Procédure générale
 
 Les exemples se lancent depuis la racine du repo, avec :

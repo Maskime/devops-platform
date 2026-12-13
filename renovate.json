@@ -1,0 +1,115 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "semanticCommitScope": "deps",
+  "customManagers": [
+    {
+      "description": "Défauts des images compose : image: <dépôt>:${<NOM>_VERSION:-<tag>} (le gestionnaire docker-compose ignore les tags à variable).",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^compose/.+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "image:\\s*(?<depName>[^\\s:$]+):\\$\\{[A-Z][A-Z0-9_]*_VERSION:-(?<currentValue>[^}\\s]+)\\}"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "description": "envs/.env.example : ligne #<NOM>_VERSION= et son commentaire « défaut : », sous un marqueur # renovate:. Une seule capture pour les deux lignes (remplacement global de la valeur) ; même depName que compose : même PR, scripts/check-images.sh reste vert.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^envs/\\.env\\.example$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n# \\[optionnel — défaut : [^\\]\\s]+\\]\\n#?[A-Z][A-Z0-9_]*_VERSION=(?<currentValue>\\S+)"
+      ]
+    },
+    {
+      "description": "Images d'outillage des scripts : variables *_IMAGE à tag versionné, éventuellement figées par digest.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^scripts/.+\\.sh$/"
+      ],
+      "matchStrings": [
+        "[A-Z][A-Z0-9_]*_IMAGE=\\\"(?<depName>[^:\\\"@\\s]+):(?<currentValue>[^@\\\"\\s]+)(?:@(?<currentDigest>sha256:[a-f0-9]{64}))?\\\""
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "description": "Exemples de la documentation qui citent l'image du pipeline de smoke test : montés avec lui.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^docs/.+\\.md$/"
+      ],
+      "matchStrings": [
+        "name:\\s*(?<depName>sonarsource/sonar-scanner-cli):(?<currentValue>[^\\s\\\"']+)"
+      ],
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "GitLab et son runner (même majeure.mineure) dans la même PR.",
+      "matchPackageNames": [
+        "gitlab/gitlab-ce",
+        "gitlab/gitlab-runner"
+      ],
+      "groupName": "gitlab"
+    },
+    {
+      "description": "Mineure GitLab : chemin de mise à jour et arrêts obligatoires (docs/montee-de-version.md), PR après approbation dans le Dependency Dashboard.",
+      "matchPackageNames": [
+        "gitlab/gitlab-ce",
+        "gitlab/gitlab-runner"
+      ],
+      "matchUpdateTypes": [
+        "minor"
+      ],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "nginx : branche stable uniquement (version mineure paire), variante -alpine.",
+      "matchPackageNames": [
+        "nginx"
+      ],
+      "allowedVersions": "/^1\\.\\d*[02468]\\.\\d+-alpine$/"
+    },
+    {
+      "description": "plantuml-server : tags jetty-v<version>.",
+      "matchPackageNames": [
+        "plantuml/plantuml-server"
+      ],
+      "versioning": "regex:^jetty-v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
+    },
+    {
+      "description": "sonar-scanner-cli : tags <version>.<build>_<version du CLI>.",
+      "matchPackageNames": [
+        "sonarsource/sonar-scanner-cli"
+      ],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)\\.(?<build>\\d+)_\\d+\\.\\d+\\.\\d+$"
+    },
+    {
+      "description": "Images figées par digest (busybox, yamllint) : au plus une PR de digest par mois.",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchUpdateTypes": [
+        "digest"
+      ],
+      "schedule": [
+        "before 6am on the first day of the month"
+      ]
+    },
+    {
+      "description": "PostgreSQL de SonarQube : une majeure doit être supportée par SonarQube.",
+      "matchPackageNames": [
+        "postgres"
+      ],
+      "prBodyNotes": [
+        "⚠️ Majeure PostgreSQL : vérifier qu'elle est supportée par SonarQube et prévoir la migration des données (docs/montee-de-version.md)."
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ]
+    }
+  ]
+}

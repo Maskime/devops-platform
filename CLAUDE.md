@@ -43,6 +43,8 @@ Software Factory.
 2. Épingle cette version.
 3. Si elle introduit une rupture (chemin de mise à jour GitLab, changement de schéma SonarQube…),
    **ne rétrograde pas en silence** : signale-le à l'opérateur, qui décide.
+4. Renovate suit les versions (`docs/montee-de-version.md`, section « Veille des versions ») : une nouvelle
+   image compose reçoit son marqueur `# renovate:` dans `envs/.env.example`, avec le même nom d'image.
 
 ## Outillage
 
