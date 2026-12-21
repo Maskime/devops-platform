@@ -7,6 +7,13 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/spec/v2
 
 ## [Non publié]
 
+### Ajouté
+
+- Veille des versions par Renovate : PR relues à la main pour les défauts des images compose et
+  `envs/.env.example` (marqueurs `# renovate:`), les images d'outillage des scripts, l'image du smoke test
+  et les actions GitHub ; mineures GitLab et majeures sur approbation dans le Dependency Dashboard
+  (`renovate.json`, `docs/montee-de-version.md`).
+
 ## [0.8.0] - 2026-12-11
 
 Reprise automatique de l'instance après un redémarrage du serveur.
