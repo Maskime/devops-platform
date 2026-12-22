@@ -122,7 +122,7 @@ services:
   # serveur MCP joignent SonarQube directement, sans ce relais.
   # ---------------------------------------------------------------------------
   sonarqube-sso:
-    image: nginx:${SONARQUBE_SSO_VERSION:-1.30.6-alpine}
+    image: nginx:${SONARQUBE_SSO_VERSION:-1.30.9-alpine}
     restart: unless-stopped
     depends_on:
       - sonarqube
