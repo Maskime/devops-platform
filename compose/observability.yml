@@ -18,7 +18,7 @@ services:
   # Interne uniquement — accessible sur le réseau de la plateforme via loki:3100
   # ---------------------------------------------------------------------------
   loki:
-    image: grafana/loki:${LOKI_VERSION:-3.7.8}
+    image: grafana/loki:${LOKI_VERSION:-3.7.11}
     restart: unless-stopped
     # expand-env : loki-config.yaml lit LOKI_RETENTION_PERIOD (défaut 744h défini dans ce fichier,
     # appliqué aussi quand la variable est vide)
