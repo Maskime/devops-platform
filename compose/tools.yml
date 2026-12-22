@@ -81,7 +81,7 @@ services:
   # l'image nginx y remplace les variables d'environnement (envsubst) et l'écrit dans la racine web.
   # ---------------------------------------------------------------------------
   home:
-    image: nginx:${HOME_VERSION:-1.30.5-alpine}
+    image: nginx:${HOME_VERSION:-1.30.9-alpine}
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true

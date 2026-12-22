@@ -188,7 +188,7 @@ services:
   # garder identique.
   # ---------------------------------------------------------------------------
   grafana-role:
-    image: nginx:${HOME_VERSION:-1.30.5-alpine}
+    image: nginx:${HOME_VERSION:-1.30.9-alpine}
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
