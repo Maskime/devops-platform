@@ -18,7 +18,7 @@ services:
   # ce qui interdit tout healthcheck.
   # ---------------------------------------------------------------------------
   portainer:
-    image: portainer/portainer-ce:${PORTAINER_VERSION:-2.45.1-alpine}
+    image: portainer/portainer-ce:${PORTAINER_VERSION:-2.45.6-alpine}
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
