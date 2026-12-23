@@ -480,6 +480,8 @@ readonly VERROU=/run/devops-platform-prune.lock
 # Labels posés par l'exécuteur docker de GitLab Runner sur ses conteneurs et volumes
 readonly LABEL_RUNNER=com.gitlab.gitlab-runner.managed=true
 readonly LABEL_CACHE_RUNNER=com.gitlab.gitlab-runner.type=cache
+# Images Renovate (jobs CI) : presque une version par jour, plus de 1 Go chacune, peu de couches communes
+readonly LABEL_RENOVATE=org.opencontainers.image.source=https://github.com/renovatebot/renovate
 
 delai=168h
 echec=0
@@ -489,12 +491,13 @@ aide() {
 Usage : devops-platform-prune [--delai <durée>]
 
 Supprime ce qu'aucun conteneur n'utilise : conteneurs arrêtés des jobs CI, volumes de cache du
-runner orphelins, images inutilisées, cache de build. Les volumes de la plateforme ne sont jamais
-touchés.
+runner orphelins, images Renovate sauf la plus récente, images inutilisées, cache de build. Les
+volumes de la plateforme ne sont jamais touchés.
 
 Options :
   --delai <durée>  Âge minimal des images (date de création) et du cache de build (dernière
-                   utilisation) supprimés : <n>s, <n>m ou <n>h (défaut : 168h)
+                   utilisation) supprimés : <n>s, <n>m ou <n>h (défaut : 168h) ; sans effet sur
+                   les images Renovate
   -h, --aide       Affiche cette aide
 EOF
 }
@@ -532,6 +535,29 @@ if [[ -n "$(docker ps -aq --filter "label=$LABEL_RUNNER")" ]]; then
   echo "Reporté : conteneur(s) du runner présent(s) (job en cours)."
 else
   docker volume prune -a -f --filter "label=$LABEL_CACHE_RUNNER" || echec=1
+fi
+
+# Garde la plus récente (date de création) des images Renovate. until : strictement avant la seconde de
+# création de celle-ci. prune écarte les images utilisées par un conteneur. ls -a : images sans tag comprises.
+purger_renovate() {
+  local ids recente borne
+  ids="$(docker image ls -aq --no-trunc --filter "label=$LABEL_RENOVATE" | sort -u)" || return 1
+  if (($(wc -w <<<"$ids") < 2)); then
+    echo "Rien à supprimer : au plus une image."
+    return 0
+  fi
+  # shellcheck disable=SC2086 # un identifiant par mot
+  recente="$(docker image inspect -f '{{.Created}}' $ids | sort | tail -n1)" || return 1
+  borne="$(date -d "$recente" +%s)" || return 1
+  docker image prune -a -f --filter "label=$LABEL_RENOVATE" --filter "until=$((borne - 1))"
+}
+
+# L'image d'un job en cours peut n'être encore utilisée par aucun conteneur (récupération des sources)
+etape "Images Renovate (sauf la plus récente)"
+if [[ -n "$(docker ps -aq --filter "label=$LABEL_RUNNER")" ]]; then
+  echo "Reporté : conteneur(s) du runner présent(s) (job en cours)."
+else
+  purger_renovate || echec=1
 fi
 
 # Images non référencées par un conteneur (démarré ou arrêté). Sans aucun conteneur Compose
