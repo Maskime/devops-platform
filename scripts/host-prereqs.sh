@@ -2,8 +2,9 @@
 # Prépare un serveur pour la plateforme : Docker Engine + plugin Compose, vm.max_map_count (SonarQube),
 # /etc/docker/daemon.json borné (rotation des logs, cache de build), ports du pare-feu (ufw, firewalld),
 # nettoyage Docker quotidien (script devops-platform-prune et timer systemd), reprise des projets Compose
-# après un démarrage du serveur (script devops-platform-reprise et unité template systemd), alerte
-# d'occupation du disque (devops-platform-disque.timer).
+# après un démarrage du serveur (script devops-platform-reprise et unité template systemd), taille du
+# journal systemd bornée (drop-in journald.conf.d), alerte d'occupation du disque
+# (devops-platform-disque.timer).
 # Idempotent : chaque étape contrôle l'état avant d'agir ; une ré-exécution ne modifie rien.
 # Autonome (aucun autre fichier du repo requis), exécuté sur le serveur en root. Documentation :
 # docs/serveur.md.
@@ -36,6 +37,8 @@ readonly REPRISE_SCRIPT=/usr/local/sbin/devops-platform-reprise
 # Unité template : une instance par projet Compose (devops-platform-reprise@<projet>.service)
 readonly REPRISE_UNITE=/usr/local/lib/systemd/system/devops-platform-reprise@.service
 readonly PROJET_PLATEFORME=devops-platform
+readonly JOURNALD_FICHIER=/etc/systemd/journald.conf.d/50-devops-platform.conf
+readonly JOURNAL_MAX=500M
 readonly DISQUE_SCRIPT=/usr/local/sbin/devops-platform-disque
 readonly DISQUE_UNITE=/usr/local/lib/systemd/system/devops-platform-disque
 # URL de ping (secrets) et seuils propres au serveur, écrits par l'opérateur
@@ -64,6 +67,7 @@ Prépare le serveur pour la plateforme (idempotent) : Docker Engine et plugin Co
 vm.max_map_count, /etc/docker/daemon.json, ports du pare-feu (ufw ou firewalld actif),
 nettoyage Docker quotidien (devops-platform-prune.timer ; le masquer pour le désactiver),
 reprise des projets Compose après un démarrage du serveur (devops-platform-reprise@<projet>.service),
+journal systemd limité à 500 Mo (surcharge : /etc/systemd/journald.conf.d/90-*.conf),
 alerte d'occupation du disque (devops-platform-disque.timer, configurée par
 /etc/devops-platform/disque.env).
 
@@ -986,6 +990,48 @@ reprise_apres_interruption() {
   done
 }
 
+# --- Étape 7 : taille du journal systemd ---------------------------------------------------------------
+
+contenu_journald() {
+  cat <<EOF
+# Géré par host-prereqs.sh (devops-platform) : taille maximale du journal systemd
+[Journal]
+SystemMaxUse=$JOURNAL_MAX
+EOF
+}
+
+# Dernière valeur de SystemMaxUse lue par journald (vide si absente)
+journal_max_effectif() {
+  { systemd-analyze cat-config systemd/journald.conf 2>/dev/null || true; } \
+    | sed -nE 's/^[[:space:]]*SystemMaxUse[[:space:]]*=[[:space:]]*//p' | tail -n1
+}
+
+journal_systemd() {
+  local effectif depuis debut
+  effectif="$(journal_max_effectif)"
+  # Réglage de l'opérateur antérieur au nôtre : respecté
+  if [[ ! -f "$JOURNALD_FICHIER" && -n "$effectif" ]]; then
+    conforme "journal systemd déjà limité par l'opérateur : SystemMaxUse=$effectif"
+    return
+  fi
+  install -d -m 0755 "${JOURNALD_FICHIER%/*}"
+  if installer_contenu "$(contenu_journald)" "$JOURNALD_FICHIER" 0644; then
+    modifie "$JOURNALD_FICHIER : journal ≤ $JOURNAL_MAX"
+  else
+    conforme "$JOURNALD_FICHIER : journal ≤ $JOURNAL_MAX"
+  fi
+  effectif="$(journal_max_effectif)"
+  [[ "$effectif" == "$JOURNAL_MAX" ]] || conforme "surchargé par l'opérateur : SystemMaxUse=$effectif"
+
+  # journald ne relit pas sa configuration à chaud. UTC : date -d ne connaît pas tous les fuseaux
+  depuis="$(TZ=UTC systemctl show systemd-journald.service -p ActiveEnterTimestamp --value)"
+  debut="$(date -d "$depuis" +%s 2>/dev/null || echo 0)"
+  if (($(stat -c %Y "$JOURNALD_FICHIER") > debut)); then
+    systemctl restart systemd-journald.service
+    modifie "systemd-journald redémarré pour appliquer la limite"
+  fi
+}
+
 # --- Étape 8 : alerte d'occupation du disque ------------------------------------------------------------
 
 # Script installé sur le serveur : copie générée, à modifier ici uniquement (linté par verify.sh, qui
@@ -1163,6 +1209,9 @@ main() {
 
   titre "Reprise après une interruption du serveur"
   reprise_apres_interruption
+
+  titre "Journal systemd"
+  journal_systemd
 
   titre "Alerte d'occupation du disque"
   alerte_disque

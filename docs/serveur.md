@@ -3,8 +3,9 @@
 `scripts/host-prereqs.sh` installe et règle sur un serveur neuf tout ce dont la plateforme a besoin :
 Docker Engine et le plugin Compose, `vm.max_map_count` pour SonarQube, un `/etc/docker/daemon.json`
 borné, l'ouverture des ports dans le pare-feu, un nettoyage Docker quotidien, la reprise des projets
-Compose après un redémarrage du serveur et une alerte e-mail quand le disque se remplit. Il est **idempotent** : chaque étape contrôle l'état
-avant d'agir, une nouvelle exécution n'affiche que des `✔` et termine par « 0 modification(s) ».
+Compose après un redémarrage du serveur, une taille bornée du journal systemd et une alerte e-mail
+quand le disque se remplit. Il est **idempotent** : chaque étape contrôle l'état avant d'agir, une
+nouvelle exécution n'affiche que des `✔` et termine par « 0 modification(s) ».
 
 ## Exécution
 
@@ -204,6 +205,32 @@ Rien n'est fait à l'extinction : Docker arrête les conteneurs comme d'habitude
   un projet absent de ses options mais ne le désactive pas non plus, il le liste. Pour la
   plateforme, `systemctl mask devops-platform-reprise@devops-platform`, respecté par le script.
 - **Docker arrêté** : l'unité ne démarre pas, et ne relance jamais Docker.
+
+### Journal systemd
+
+Sans réglage, journald garde jusqu'à 4 Go ou 100 fichiers : plusieurs Go et des mois d'historique sur
+un serveur exposé (tentatives SSH). Le script pose le drop-in
+`/etc/systemd/journald.conf.d/50-devops-platform.conf` (`SystemMaxUse=500M`), environ deux semaines
+d'historique au rythme d'un serveur ordinaire, puis redémarre `systemd-journald` si le fichier est plus
+récent que son démarrage (sans effet sur les services, qui gardent leur connexion au journal).
+
+- **Historique supprimé.** journald retire aussitôt les entrées les plus anciennes au-delà de
+  500 Mo : sur un serveur déjà en service, la première exécution efface cet historique, sans retour
+  possible. Les fichiers actifs peuvent dépasser un peu la limite.
+- **Réglage existant respecté.** Si `SystemMaxUse` est déjà fixé ailleurs avant le passage du script,
+  rien n'est posé (`✔ déjà limité par l'opérateur`).
+- **Autre valeur.** Créer un fichier lu après le nôtre, par exemple
+  `/etc/systemd/journald.conf.d/90-local.conf` :
+  ```ini
+  [Journal]
+  SystemMaxUse=1G
+  ```
+  puis `systemctl restart systemd-journald` : le script signale la surcharge mais ne redémarre
+  journald que lorsqu'il modifie son propre fichier.
+- **Contrôle** : `journalctl --disk-usage`, et
+  `systemd-analyze cat-config systemd/journald.conf | grep SystemMaxUse` pour la valeur lue.
+- **Retrait** : supprimer le fichier, puis `systemctl restart systemd-journald` ; il est reposé à la
+  prochaine exécution du script.
 
 ### Alerte d'occupation du disque
 
