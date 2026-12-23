@@ -35,7 +35,7 @@ else
   ok "aucun script"
 fi
 # Scripts embarqués dans host-prereqs.sh (heredocs PRUNE : nettoyage, REPRISE : reprise après une
-# interruption), installés tels quels sur les serveurs
+# interruption, DISQUE : alerte d'occupation du disque), installés tels quels sur les serveurs
 HEREDOC_SOURCE=scripts/host-prereqs.sh
 heredoc_embarque() { # <marqueur> <libellé>
   local ligne script
@@ -52,6 +52,7 @@ heredoc_embarque() { # <marqueur> <libellé>
 if [[ -f "$HEREDOC_SOURCE" ]]; then
   heredoc_embarque PRUNE "script de nettoyage"
   heredoc_embarque REPRISE "script de reprise"
+  heredoc_embarque DISQUE "script d'alerte disque"
 fi
 
 # 2. yamllint (config relaxed : on vise les erreurs de syntaxe, pas le style)
