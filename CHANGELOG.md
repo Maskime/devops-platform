@@ -18,6 +18,11 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/spec/v2
   à deux checks healthchecks.io, en échec au-delà de 85 % (alerte) et de 93 % (critique), avec retour à
   la normale sous 82 % et 90 %. Inactive tant que `/etc/devops-platform/disque.env` (URL de ping) n'existe
   pas ; relancer le script en root après l'avoir créé (`docs/serveur.md`).
+- Journal systemd limité à 500 Mo : `scripts/host-prereqs.sh` pose le drop-in
+  `/etc/systemd/journald.conf.d/50-devops-platform.conf` (`SystemMaxUse=500M`) et redémarre
+  `systemd-journald`. Un réglage existant de l'opérateur est respecté ; surcharge par un `90-*.conf`.
+  **Relancer le script sur un serveur en service supprime l'historique du journal au-delà de 500 Mo**
+  (`docs/serveur.md`).
 
 ### Modifié
 
