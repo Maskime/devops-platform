@@ -13,6 +13,11 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/spec/v2
   `envs/.env.example` (marqueurs `# renovate:`), les images d'outillage des scripts, l'image du smoke test
   et les actions GitHub ; mineures GitLab et majeures sur approbation dans le Dependency Dashboard
   (`renovate.json`, `docs/montee-de-version.md`).
+- Alerte e-mail d'occupation du disque. `scripts/host-prereqs.sh` installe le timer systemd
+  `devops-platform-disque.timer` : toutes les 5 min, l'occupation de `/` (espace et inodes) est envoyée
+  à deux checks healthchecks.io, en échec au-delà de 85 % (alerte) et de 93 % (critique), avec retour à
+  la normale sous 82 % et 90 %. Inactive tant que `/etc/devops-platform/disque.env` (URL de ping) n'existe
+  pas ; relancer le script en root après l'avoir créé (`docs/serveur.md`).
 
 ## [0.8.0] - 2026-12-11
 

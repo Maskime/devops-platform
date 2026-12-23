@@ -2,8 +2,8 @@
 
 `scripts/host-prereqs.sh` installe et règle sur un serveur neuf tout ce dont la plateforme a besoin :
 Docker Engine et le plugin Compose, `vm.max_map_count` pour SonarQube, un `/etc/docker/daemon.json`
-borné, l'ouverture des ports dans le pare-feu, un nettoyage Docker quotidien et la reprise des projets
-Compose après un redémarrage du serveur. Il est **idempotent** : chaque étape contrôle l'état
+borné, l'ouverture des ports dans le pare-feu, un nettoyage Docker quotidien, la reprise des projets
+Compose après un redémarrage du serveur et une alerte e-mail quand le disque se remplit. Il est **idempotent** : chaque étape contrôle l'état
 avant d'agir, une nouvelle exécution n'affiche que des `✔` et termine par « 0 modification(s) ».
 
 ## Exécution
@@ -204,6 +204,79 @@ Rien n'est fait à l'extinction : Docker arrête les conteneurs comme d'habitude
   un projet absent de ses options mais ne le désactive pas non plus, il le liste. Pour la
   plateforme, `systemctl mask devops-platform-reprise@devops-platform`, respecté par le script.
 - **Docker arrêté** : l'unité ne démarre pas, et ne relance jamais Docker.
+
+### Alerte d'occupation du disque
+
+Le script installe `/usr/local/sbin/devops-platform-disque` et le lance toutes les 5 min par le timer
+systemd `devops-platform-disque.timer` (unités dans `/usr/local/lib/systemd/system/`). Il lit
+l'occupation de `/` (espace **et** inodes, la plus forte des deux) et envoie un ping à deux checks
+[healthchecks.io](https://healthchecks.io) : succès sous le seuil, `/fail` au-dessus. healthchecks.io
+envoie l'e-mail, uniquement au changement d'état du check : un message par dépassement, puis un message
+de retour à la normale.
+
+| Seuil | Déclenchement | Retour à la normale | Variables |
+|---|---|---|---|
+| Alerte | 85 % | sous 82 % | `SEUIL_ALERTE`, `RETOUR_ALERTE` |
+| Critique | 93 % | sous 90 % | `SEUIL_CRITIQUE`, `RETOUR_CRITIQUE` |
+
+L'écart entre déclenchement et retour évite les oscillations. La mémoire d'un seuil franchi est un
+fichier vide dans `/run/devops-platform-disque` (en mémoire) : rien n'est écrit sur le disque
+surveillé, l'alerte part donc encore disque plein. Si le serveur, le timer ou le script s'arrête, les
+pings cessent et healthchecks.io alerte après la période de grâce.
+
+**Mise en place (par serveur) :**
+
+1. Sur healthchecks.io, créer deux checks, par exemple `<serveur>-disque-alerte` et
+   `<serveur>-disque-critique` : **période 5 min, grâce 30 min**, notification e-mail activée. Les URL
+   de ping sont des secrets : ni dans le repo, ni dans un ticket.
+2. Créer la configuration, lisible par root seul :
+   ```bash
+   sudo install -d -m 0755 /etc/devops-platform
+   sudo test -e /etc/devops-platform/disque.env || sudo install -m 0600 /dev/null /etc/devops-platform/disque.env
+   sudoedit /etc/devops-platform/disque.env
+   ```
+   ```ini
+   PING_ALERTE=https://hc-ping.com/<uuid du check alerte>
+   PING_CRITIQUE=https://hc-ping.com/<uuid du check critique>
+   # Facultatif, valeurs par défaut
+   SEUIL_ALERTE=85
+   RETOUR_ALERTE=82
+   SEUIL_CRITIQUE=93
+   RETOUR_CRITIQUE=90
+   ```
+3. Relancer `host-prereqs.sh`. Sans ce fichier, le timer est installé mais le service ne démarre pas
+   (`ConditionPathExists`) : la surveillance est inactive, ce que le script rappelle (`✔`).
+
+**Test des e-mails**, sans remplir le disque : changer provisoirement les quatre seuils dans
+`disque.env`, puis `systemctl start devops-platform-disque.service` (une minute entre deux lancements) :
+
+1. les quatre à `101` : les deux checks sont « up » ;
+2. les quatre à `1` : deux e-mails « down » ;
+3. relancer sans rien changer : aucun nouvel e-mail ;
+4. les quatre à `101` : deux e-mails « up » ;
+5. remettre 85 / 82 / 93 / 90.
+
+Sans e-mail reçu : vérifier les indésirables et l'intégration e-mail du check.
+
+**Exploitation :**
+- **Journal** : `journalctl -u devops-platform-disque` (franchissements de seuil et erreurs ; un
+  passage sans changement n'écrit rien). Le corps de chaque ping donne l'occupation, visible sur
+  healthchecks.io.
+- **Code de retour** : non nul si la mesure ou un ping échoue (surveillance en panne), pas pour un
+  disque trop plein.
+- **Désactivation** : `systemctl mask --now devops-platform-disque.timer`, respecté par
+  `host-prereqs.sh`, **et** mettre les deux checks en pause sur healthchecks.io, sinon ils alertent sur
+  l'absence de ping.
+
+**Limites :**
+- Dépendance à healthchecks.io et à Internet : une coupure de plus de 35 min déclenche l'alerte
+  « absence de ping ». Pas de second canal.
+- Un seul e-mail par dépassement : s'il est manqué, seul le seuil critique relance. Des rappels
+  périodiques se règlent dans les préférences du compte healthchecks.io.
+- Un check déjà « down » n'envoie rien quand les pings cessent : entre 85 et 93 %, un arrêt de la
+  surveillance n'est signalé que par le check critique, et au-delà de 93 % il ne l'est pas.
+- Un redémarrage du serveur entre les deux valeurs d'un seuil efface sa mémoire : le retour à la
+  normale peut partir un peu tôt.
 
 ## Mise à jour de Docker
 

@@ -2,7 +2,8 @@
 # Prépare un serveur pour la plateforme : Docker Engine + plugin Compose, vm.max_map_count (SonarQube),
 # /etc/docker/daemon.json borné (rotation des logs, cache de build), ports du pare-feu (ufw, firewalld),
 # nettoyage Docker quotidien (script devops-platform-prune et timer systemd), reprise des projets Compose
-# après un démarrage du serveur (script devops-platform-reprise et unité template systemd).
+# après un démarrage du serveur (script devops-platform-reprise et unité template systemd), alerte
+# d'occupation du disque (devops-platform-disque.timer).
 # Idempotent : chaque étape contrôle l'état avant d'agir ; une ré-exécution ne modifie rien.
 # Autonome (aucun autre fichier du repo requis), exécuté sur le serveur en root. Documentation :
 # docs/serveur.md.
@@ -35,6 +36,10 @@ readonly REPRISE_SCRIPT=/usr/local/sbin/devops-platform-reprise
 # Unité template : une instance par projet Compose (devops-platform-reprise@<projet>.service)
 readonly REPRISE_UNITE=/usr/local/lib/systemd/system/devops-platform-reprise@.service
 readonly PROJET_PLATEFORME=devops-platform
+readonly DISQUE_SCRIPT=/usr/local/sbin/devops-platform-disque
+readonly DISQUE_UNITE=/usr/local/lib/systemd/system/devops-platform-disque
+# URL de ping (secrets) et seuils propres au serveur, écrits par l'opérateur
+readonly DISQUE_CONFIG=/etc/devops-platform/disque.env
 
 port_ssh_gitlab=2222
 https=1
@@ -58,7 +63,9 @@ Usage : sudo bash host-prereqs.sh [options]
 Prépare le serveur pour la plateforme (idempotent) : Docker Engine et plugin Compose,
 vm.max_map_count, /etc/docker/daemon.json, ports du pare-feu (ufw ou firewalld actif),
 nettoyage Docker quotidien (devops-platform-prune.timer ; le masquer pour le désactiver),
-reprise des projets Compose après un démarrage du serveur (devops-platform-reprise@<projet>.service).
+reprise des projets Compose après un démarrage du serveur (devops-platform-reprise@<projet>.service),
+alerte d'occupation du disque (devops-platform-disque.timer, configurée par
+/etc/devops-platform/disque.env).
 
 Options :
   --port-ssh-gitlab <port>  Port SSH de GitLab publié sur l'hôte (GITLAB_SSH_PORT, défaut : 2222)
@@ -979,6 +986,144 @@ reprise_apres_interruption() {
   done
 }
 
+# --- Étape 8 : alerte d'occupation du disque ------------------------------------------------------------
+
+# Script installé sur le serveur : copie générée, à modifier ici uniquement (linté par verify.sh, qui
+# extrait ce heredoc).
+contenu_disque() {
+  cat <<'DISQUE'
+#!/usr/bin/env bash
+# Alerte d'occupation de / (espace et inodes), installé par host-prereqs.sh, ne pas modifier : relancer
+# host-prereqs.sh. Lancé toutes les 5 min par devops-platform-disque.timer ; journal :
+# journalctl -u devops-platform-disque. Documentation : docs/serveur.md du repo devops-platform.
+#
+# Ping healthchecks.io de deux checks : succès sous le seuil, /fail au-dessus. healthchecks.io n'envoie un
+# message qu'au changement d'état. N'écrit jamais sur le disque surveillé (mémoire du seuil dans /run).
+# Sortie non nulle : la surveillance ne fonctionne pas (mesure ou ping), pas un disque trop plein.
+set -uo pipefail
+export LC_ALL=C
+
+memoire="${RUNTIME_DIRECTORY:-/run/devops-platform-disque}"
+echec=0
+
+if ! sortie="$(df --output=pcent,ipcent,avail -BG /)"; then
+  echo "Erreur : df a échoué" >&2
+  exit 1
+fi
+read -r espace inodes libre <<<"${sortie##*$'\n'}"
+espace="${espace%\%}" inodes="${inodes%\%}"
+# « - » : système de fichiers sans compteur d'inodes
+[[ "$inodes" == - ]] && inodes=0
+if [[ ! "$espace" =~ ^[0-9]+$ || ! "$inodes" =~ ^[0-9]+$ ]]; then
+  echo "Erreur : sortie de df inattendue ($sortie)" >&2
+  exit 1
+fi
+pire=$((espace > inodes ? espace : inodes))
+message="/ : espace $espace %, inodes $inodes %, $libre libres"
+
+controler() { # <nom> <seuil> <seuil de retour> <url de ping>
+  local nom="$1" seuil="$2" retour="$3" url="${4%/}" fichier="$memoire/$1" suffixe="" reponse
+  if [[ ! "$seuil" =~ ^[0-9]+$ || ! "$retour" =~ ^[0-9]+$ || "$url" != https://* ]]; then
+    echo "Erreur : configuration du seuil $nom absente ou invalide" >&2
+    echec=1
+    return
+  fi
+  if ((pire >= seuil)) || { [[ -e "$fichier" ]] && ((pire >= retour)); }; then
+    suffixe=/fail
+    if [[ ! -e "$fichier" ]]; then
+      echo "Seuil $nom ($seuil %) atteint : $message"
+      : >"$fichier" || echec=1
+    fi
+  elif [[ -e "$fichier" ]]; then
+    echo "Seuil $nom : retour sous $retour % : $message"
+    rm -f "$fichier"
+  fi
+  # URL hors des arguments (visibles dans ps). healthchecks.io répond 200 même pour un check inconnu
+  # (« OK (not found) ») : le corps doit être exactement « OK ».
+  if ! reponse="$(curl -sS --max-time 10 --retry 2 --data-raw "$message (seuil $seuil %, retour sous $retour %)" \
+    --config <(printf 'url = "%s"\n' "$url$suffixe") 2>&1)" || [[ "$reponse" != OK ]]; then
+    echo "Erreur : ping du seuil $nom refusé : ${reponse//"$url"/<url>}" >&2
+    echec=1
+  fi
+}
+
+controler alerte "${SEUIL_ALERTE:-85}" "${RETOUR_ALERTE:-82}" "${PING_ALERTE:-}"
+controler critique "${SEUIL_CRITIQUE:-93}" "${RETOUR_CRITIQUE:-90}" "${PING_CRITIQUE:-}"
+exit "$echec"
+DISQUE
+}
+
+contenu_disque_service() {
+  cat <<EOF
+# Géré par host-prereqs.sh (devops-platform)
+[Unit]
+Description=Alerte d'occupation du disque (devops-platform)
+Documentation=https://github.com/Maskime/devops-platform/blob/main/docs/serveur.md
+# Sans configuration, la surveillance est simplement inactive
+ConditionPathExists=$DISQUE_CONFIG
+
+[Service]
+Type=oneshot
+EnvironmentFile=$DISQUE_CONFIG
+ExecStart=$DISQUE_SCRIPT
+TimeoutStartSec=2min
+# Mémoire des seuils franchis, en tmpfs, gardée entre deux passages
+RuntimeDirectory=devops-platform-disque
+RuntimeDirectoryPreserve=yes
+# Ni PrivateTmp ni DynamicUser : ils créent un répertoire dans /var/tmp, impossible disque plein
+NoNewPrivileges=yes
+EOF
+}
+
+contenu_disque_timer() {
+  cat <<'EOF'
+# Géré par host-prereqs.sh (devops-platform)
+[Unit]
+Description=Alerte d'occupation du disque toutes les 5 minutes (devops-platform)
+
+[Timer]
+OnCalendar=*:0/5
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target
+EOF
+}
+
+alerte_disque() {
+  local unites=0 timer="${DISQUE_UNITE##*/}.timer" etat
+  install -d -m 0755 "${DISQUE_SCRIPT%/*}" "${DISQUE_UNITE%/*}"
+  if installer_contenu "$(contenu_disque)" "$DISQUE_SCRIPT" 0755; then
+    modifie "script d'alerte : $DISQUE_SCRIPT"
+  else
+    conforme "script d'alerte : $DISQUE_SCRIPT"
+  fi
+  if installer_contenu "$(contenu_disque_service)" "$DISQUE_UNITE.service" 0644; then
+    unites=1; modifie "unité : $DISQUE_UNITE.service"
+  else
+    conforme "unité : $DISQUE_UNITE.service"
+  fi
+  if installer_contenu "$(contenu_disque_timer)" "$DISQUE_UNITE.timer" 0644; then
+    unites=1; modifie "unité : $DISQUE_UNITE.timer"
+  else
+    conforme "unité : $DISQUE_UNITE.timer"
+  fi
+  ((unites)) && systemctl daemon-reload
+
+  etat="$(systemctl is-enabled "$timer" 2>/dev/null || true)"
+  if [[ "$etat" == masked ]]; then
+    conforme "$timer masqué : alerte désactivée par l'opérateur (systemctl unmask $timer pour la réactiver)"
+    return
+  fi
+  if [[ "$etat" == enabled ]] && systemctl is-active --quiet "$timer"; then
+    conforme "$timer activé et démarré (toutes les 5 min)"
+  else
+    systemctl enable --now --quiet "$timer"
+    modifie "$timer activé et démarré (toutes les 5 min)"
+  fi
+  [[ -f "$DISQUE_CONFIG" ]] || conforme "alerte inactive tant que $DISQUE_CONFIG n'existe pas (docs/serveur.md)"
+}
+
 main() {
   lire_options "$@"
   controles "$@"
@@ -1018,6 +1163,9 @@ main() {
 
   titre "Reprise après une interruption du serveur"
   reprise_apres_interruption
+
+  titre "Alerte d'occupation du disque"
+  alerte_disque
 
   echo
   echo "Prérequis : $modifications modification(s)."
