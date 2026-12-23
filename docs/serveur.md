@@ -112,6 +112,7 @@ démarrée :
 |---|---|---|
 | Conteneurs des jobs CI | Conteneurs du runner arrêtés depuis plus de 24 h | — |
 | Volumes de cache du runner | Volumes `com.gitlab.gitlab-runner.type=cache` qu'aucun conteneur n'utilise | Reporté s'il reste un conteneur du runner (job en cours) |
+| Images Renovate | Toutes sauf la plus récente (date de création), sans condition d'âge | Reporté s'il reste un conteneur du runner (job en cours) |
 | Images | Images non référencées par un conteneur, créées il y a plus de 7 jours | Sauté s'il n'existe aucun conteneur Compose |
 | Cache de build | Cache inutilisé depuis plus de 7 jours | — |
 
@@ -124,6 +125,12 @@ démarrée :
 - **Ancienneté des images.** Le délai porte sur la date de **création** de l'image (en amont), pas sur
   son téléchargement. Une image inutilisée est donc presque toujours supprimée, y compris une image
   tirée la veille pour préparer une montée de version (`docker compose pull`), à re-télécharger.
+- **Images Renovate.** Repérées par leur label `org.opencontainers.image.source`
+  (`https://github.com/renovatebot/renovate`), qu'une image construite à partir de Renovate porte aussi.
+  Si un projet fige une version plus ancienne que la dernière téléchargée (MR de mise à jour en
+  attente), elle est re-téléchargée au job suivant. La plus récente reste soumise à la règle générale :
+  inutilisée et créée il y a plus de 7 jours, elle est supprimée à l'étape suivante. L'étape ne fait
+  rien s'il n'y a pas d'image Renovate.
 - **Jobs CI.** Les images des jobs et du helper du runner sont re-téléchargées après chaque
   nettoyage. Les caches CI (`/cache`, `/builds` en stratégie `fetch`) repartent de zéro.
 - **Plateforme arrêtée par `docker compose down`.** Ses conteneurs n'existent plus, ses images ne sont
@@ -132,7 +139,7 @@ démarrée :
 
 **Exploitation :**
 - **Lancement manuel** : `systemctl start devops-platform-prune.service`, ou
-  `devops-platform-prune [--delai <n>h]` (`--delai` change le délai de 7 jours, `168h`).
+  `devops-platform-prune [--delai <n>h]` (`--delai` change le délai de 7 jours, `168h`, sans effet sur les images Renovate).
 - **Journal** : `journalctl -u devops-platform-prune`. Il n'est pas collecté par Promtail, donc
   absent de Grafana.
 - **Docker arrêté** : le service ne démarre pas, et ne relance jamais Docker.

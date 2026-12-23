@@ -19,6 +19,11 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/spec/v2
   la normale sous 82 % et 90 %. Inactive tant que `/etc/devops-platform/disque.env` (URL de ping) n'existe
   pas ; relancer le script en root après l'avoir créé (`docs/serveur.md`).
 
+### Modifié
+
+- Nettoyage Docker planifié : seule l'image Renovate la plus récente est gardée, sans attendre 7 jours.
+  Elle reste soumise à ce délai. Relancer `scripts/host-prereqs.sh` en root sur le serveur pour l'installer (`docs/serveur.md`).
+
 ## [0.8.0] - 2026-12-11
 
 Reprise automatique de l'instance après un redémarrage du serveur.
