@@ -124,7 +124,7 @@ services:
   # Image -alpine : sh et wget (lanceur, healthcheck), absents de l'image distroless.
   # ---------------------------------------------------------------------------
   oauth2-proxy:
-    image: quay.io/oauth2-proxy/oauth2-proxy:${OAUTH2_PROXY_VERSION:-v7.15.5-alpine}
+    image: quay.io/oauth2-proxy/oauth2-proxy:${OAUTH2_PROXY_VERSION:-v7.15.6-alpine}
     restart: unless-stopped
     # Pas de read_only : Compose copie les secrets de source `environment` dans le conteneur
     security_opt:
