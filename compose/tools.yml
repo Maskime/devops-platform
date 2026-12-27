@@ -57,7 +57,7 @@ services:
   # Interne : http://plantuml:8080
   # ---------------------------------------------------------------------------
   plantuml:
-    image: plantuml/plantuml-server:${PLANTUML_VERSION:-jetty-v1.2026.8}
+    image: plantuml/plantuml-server:${PLANTUML_VERSION:-jetty-v1.2026.10}
     restart: unless-stopped
     labels:
       traefik.enable: "true"
