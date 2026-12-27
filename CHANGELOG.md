@@ -7,6 +7,11 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/spec/v2
 
 ## [Non publié]
 
+## [0.9.0] - 2026-12-27
+
+Montée de GitLab en 19.7.0, Portainer, Loki, PlantUML et nginx. Prérequis : instance déjà en 19.6,
+migrations d'arrière-plan terminées et sauvegarde faite (voir *Migration*).
+
 ### Ajouté
 
 - Veille des versions par Renovate : PR relues à la main pour les défauts des images compose et
@@ -29,6 +34,9 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/spec/v2
 - GitLab CE monté de 19.6.2 en 19.7.0 (`GITLAB_VERSION=19.7.0-ce.0`), GitLab Runner en 19.7.0
   (`GITLAB_RUNNER_VERSION=v19.7.0`), avec leurs correctifs de sécurité. Montée directe : 19.7 n'est pas
   un arrêt obligatoire (le prochain est 19.8).
+- Portainer monté de 2.45.1 en 2.45.6 (`PORTAINER_VERSION=2.45.6-alpine`, correctifs de sécurité), Loki de
+  3.7.8 en 3.7.11 (`LOKI_VERSION`), PlantUML de 1.2026.8 en 1.2026.10 (`PLANTUML_VERSION`), nginx en 1.30.9
+  pour la page d'accueil et le relais SonarQube (`HOME_VERSION`, `SONARQUBE_SSO_VERSION`).
 - Nettoyage Docker planifié : seule l'image Renovate la plus récente est gardée, sans attendre 7 jours.
   Elle reste soumise à ce délai. Relancer `scripts/host-prereqs.sh` en root sur le serveur pour l'installer (`docs/serveur.md`).
 
@@ -741,7 +749,8 @@ Base de référence : extraction à l'identique de l'infrastructure de Software 
 
 - Portainer passe à la variante `2.45.1-alpine` (même version) pour permettre un healthcheck.
 
-[Non publié]: https://github.com/Maskime/devops-platform/compare/v0.8.0...HEAD
+[Non publié]: https://github.com/Maskime/devops-platform/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/Maskime/devops-platform/releases/tag/v0.9.0
 [0.8.0]: https://github.com/Maskime/devops-platform/releases/tag/v0.8.0
 [0.7.0]: https://github.com/Maskime/devops-platform/releases/tag/v0.7.0
 [0.6.2]: https://github.com/Maskime/devops-platform/releases/tag/v0.6.2
