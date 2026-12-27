@@ -26,8 +26,25 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/spec/v2
 
 ### Modifié
 
+- GitLab CE monté de 19.6.2 en 19.7.0 (`GITLAB_VERSION=19.7.0-ce.0`), GitLab Runner en 19.7.0
+  (`GITLAB_RUNNER_VERSION=v19.7.0`), avec leurs correctifs de sécurité. Montée directe : 19.7 n'est pas
+  un arrêt obligatoire (le prochain est 19.8).
 - Nettoyage Docker planifié : seule l'image Renovate la plus récente est gardée, sans attendre 7 jours.
   Elle reste soumise à ce délai. Relancer `scripts/host-prereqs.sh` en root sur le serveur pour l'installer (`docs/serveur.md`).
+
+### Migration
+
+- GitLab 19.6 → 19.7.0, procédure GitLab de `docs/montee-de-version.md`. **Prérequis** : instance déjà
+  en 19.6 (version 0.7.0 ou 0.8.0 de la plateforme), migrations d'arrière-plan terminées (la commande de
+  vérification affiche `0`) et `make backup ENV=<env>`. Puis `make deploy ENV=<env>` (ne pas interrompre
+  le conteneur) : GitLab est indisponible quelques minutes.
+- Après la montée, une migration d'arrière-plan recopie les commits des merge requests
+  (`BackfillAllDiffCommitsToPartitioned`) : attendre que la commande de vérification affiche de nouveau
+  `0` avant de passer en 19.8.
+- Les clés SSH DSA ne sont plus acceptées par `gitlab-sshd` (non utilisé par défaut). Un pare-feu sortant
+  doit autoriser les hôtes de synchronisation des avis de sécurité (notes de montée GitLab 19.7).
+- Instance qui surcharge `GITLAB_VERSION` ou `GITLAB_RUNNER_VERSION` dans `envs/<env>.env` : mettre à
+  jour ou retirer la surcharge.
 
 ## [0.8.0] - 2026-12-11
 
