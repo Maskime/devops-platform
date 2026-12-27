@@ -33,7 +33,7 @@ source "$ROOT/scripts/lib/portainer.sh"
 source "$ROOT/scripts/lib/verrou.sh"
 
 # Image par défaut des jobs CI (dernière stable, épinglée)
-readonly RUNNER_IMAGE="alpine:3.24.2"
+readonly RUNNER_IMAGE="alpine:3.25.1"
 readonly DESCRIPTION_DEFAUT="devops-platform-runner"
 # Nom du PAT root du bootstrap : tous les PAT actifs de ce nom sont révoqués avant d'en créer un
 readonly PAT_NOM="devops-platform-bootstrap"
