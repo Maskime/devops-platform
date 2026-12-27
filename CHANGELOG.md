@@ -7,6 +7,32 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/spec/v2
 
 ## [Non publié]
 
+## [0.9.1] - 2026-12-27
+
+Correctifs de sécurité de la passerelle d'authentification et de Grafana. Prérequis : sauvegarde faite,
+la base de Grafana est migrée sans retour possible (voir *Migration*).
+
+### Modifié
+
+- Passerelle d'authentification : oauth2-proxy monté de 7.15.5 en 7.15.6
+  (`OAUTH2_PROXY_VERSION=v7.15.6-alpine`, 18 CVE corrigées). Un e-mail non vérifié ou un jeton destiné à
+  une autre application reste refusé, avec une réponse 403 au lieu de 500. Les sessions ouvertes restent
+  valables.
+- Grafana monté de 13.2.3 en 13.4.1 (`GRAFANA_VERSION`), avec ses correctifs de sécurité. Nouvelle page
+  d'accueil, et plugin « Grafana Assistant Onboarding » préinstallé par Grafana.
+- Image par défaut des jobs CI montée d'Alpine 3.24.2 en 3.25.1 (`scripts/bootstrap/gitlab.sh`), appliquée
+  par `make bootstrap` seulement.
+
+### Migration
+
+- Grafana migre sa base (`grafana.db`) au premier démarrage : `make backup ENV=<env>` avant
+  `make deploy ENV=<env>`. Un retour en 13.2.3 impose de restaurer cette sauvegarde.
+- Instance déjà en service : relancer `make bootstrap ENV=<env>` après le déploiement, sans job CI en cours,
+  pour que les jobs sans `image:` utilisent Alpine 3.25.1. Le runner est ré-enregistré ; sans cette étape,
+  il garde Alpine 3.24.2.
+- Instance qui surcharge `OAUTH2_PROXY_VERSION` ou `GRAFANA_VERSION` dans `envs/<env>.env` : mettre à jour
+  ou retirer la surcharge.
+
 ## [0.9.0] - 2026-12-27
 
 Montée de GitLab en 19.7.0, Portainer, Loki, PlantUML et nginx. Prérequis : instance déjà en 19.6,
@@ -749,7 +775,8 @@ Base de référence : extraction à l'identique de l'infrastructure de Software 
 
 - Portainer passe à la variante `2.45.1-alpine` (même version) pour permettre un healthcheck.
 
-[Non publié]: https://github.com/Maskime/devops-platform/compare/v0.9.0...HEAD
+[Non publié]: https://github.com/Maskime/devops-platform/compare/v0.9.1...HEAD
+[0.9.1]: https://github.com/Maskime/devops-platform/releases/tag/v0.9.1
 [0.9.0]: https://github.com/Maskime/devops-platform/releases/tag/v0.9.0
 [0.8.0]: https://github.com/Maskime/devops-platform/releases/tag/v0.8.0
 [0.7.0]: https://github.com/Maskime/devops-platform/releases/tag/v0.7.0
