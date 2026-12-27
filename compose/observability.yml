@@ -93,7 +93,7 @@ services:
   # URL : ${GRAFANA_EXTERNAL_URL} (défaut : http://${GRAFANA_HOSTNAME}), servie par Traefik
   # ---------------------------------------------------------------------------
   grafana:
-    image: grafana/grafana:${GRAFANA_VERSION:-13.2.3}
+    image: grafana/grafana:${GRAFANA_VERSION:-13.4.1}
     restart: unless-stopped
     # Garde-fou : sans secret lisible et non vide, /run.sh exporterait un mot de passe vide et Grafana
     # créerait le compte admin avec le mot de passe par défaut (admin). Démarrage refusé à la place,
