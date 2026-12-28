@@ -14,7 +14,7 @@ source "$ROOT/scripts/lib/config-montee.sh"
 
 # Images des linters : tag versionné ou digest (contrôlé par scripts/check-images.sh).
 # yamllint : aucun tag versionné publié, le tag 1 est figé par son digest.
-SHELLCHECK_IMAGE="koalaman/shellcheck:v0.11.0"
+SHELLCHECK_IMAGE="koalaman/shellcheck:v0.12.0"
 YAMLLINT_IMAGE="cytopia/yamllint:1@sha256:596fb19eb71e55ba5b2fa56d8c18a615ec82adc8d3bf2d73918cb78c8f3240fb"
 ACTIONLINT_IMAGE="rhysd/actionlint:1.7.12"
 
