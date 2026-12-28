@@ -34,7 +34,7 @@ services:
   # Prérequis hôte : sysctl -w vm.max_map_count=524288 (Elasticsearch intégré)
   # ---------------------------------------------------------------------------
   sonarqube:
-    image: mc1arke/sonarqube-with-community-branch-plugin:${SONARQUBE_VERSION:-26.5.0.122743-community}
+    image: mc1arke/sonarqube-with-community-branch-plugin:${SONARQUBE_VERSION:-26.12.0.136340-community}
     restart: unless-stopped
     depends_on:
       sonarqube-db:
