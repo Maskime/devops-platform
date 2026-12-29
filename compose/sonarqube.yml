@@ -12,7 +12,7 @@ services:
   # SonarQube DB — PostgreSQL 17 (SonarQube 26.5 supporte 15 à 17 ; 18 à partir de 26.8)
   # ---------------------------------------------------------------------------
   sonarqube-db:
-    image: postgres:${SONARQUBE_DB_VERSION:-17.11}
+    image: postgres:${SONARQUBE_DB_VERSION:-17.12}
     restart: unless-stopped
     environment:
       POSTGRES_USER: sonar
