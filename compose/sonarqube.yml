@@ -30,7 +30,7 @@ services:
 
   # ---------------------------------------------------------------------------
   # SonarQube Community Edition + plugin community branch
-  # Version bornée par le plugin (26.5 = dernière supportée, SonarQube 26.9 publié)
+  # Version bornée par le plugin (26.12 = dernière supportée)
   # Prérequis hôte : sysctl -w vm.max_map_count=524288 (Elasticsearch intégré)
   # ---------------------------------------------------------------------------
   sonarqube:
