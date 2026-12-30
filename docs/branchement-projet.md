@@ -75,7 +75,7 @@ tests:
 sonarqube:
   stage: test
   image:
-    name: sonarsource/sonar-scanner-cli:12.2.0.4256_8.1.0
+    name: sonarsource/sonar-scanner-cli:12.5.0.4351_8.5.0
     entrypoint: [""]
   variables:
     SONAR_USER_HOME: "${CI_PROJECT_DIR}/.sonar"
