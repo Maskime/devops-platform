@@ -7,6 +7,31 @@ et ce projet adhère au [Semantic Versioning](https://semver.org/lang/fr/spec/v2
 
 ## [Non publié]
 
+## [0.9.2] - 2026-12-30
+
+Correctifs de sécurité de la base SonarQube et de son serveur MCP. SonarQube est coupé un instant
+pendant le déploiement (voir *Migration*).
+
+### Modifié
+
+- Base SonarQube : PostgreSQL monté de 17.11 en 17.12 (`SONARQUBE_DB_VERSION`), avec ses correctifs de
+  sécurité. Version mineure : ni dump ni restauration.
+- Serveur MCP SonarQube monté de 1.29.0 en 1.35.0 (`SONARQUBE_MCP_VERSION=1.35.0.6306`, CVE-2026-113602 et
+  CVE-2026-142547 corrigées). Les outils *security hotspot* sont dépréciés par l'éditeur, mais toujours
+  présents.
+- Image du scanner SonarQube montée de 12.2 en 12.5 (`12.5.0.4351_8.5.0`) dans le smoke test et les
+  exemples de `docs/`. Les projets qui ont copié l'exemple gardent leur version.
+- `make verify` : shellcheck monté de 0.11.0 en 0.12.0.
+
+### Migration
+
+- `make deploy ENV=<env>` recrée la base SonarQube et le serveur MCP. `make backup ENV=<env>` conseillé
+  avant ; il arrête toute l'instance le temps de l'archivage.
+- Les notes de PostgreSQL 17.12 conseillent un `REINDEX` des index btree sur des colonnes `bpchar` et des
+  index GiST `pg_trgm`, si la base en contient.
+- Instance qui surcharge `SONARQUBE_DB_VERSION` ou `SONARQUBE_MCP_VERSION` dans `envs/<env>.env` : mettre à
+  jour ou retirer la surcharge.
+
 ## [0.9.1] - 2026-12-27
 
 Correctifs de sécurité de la passerelle d'authentification et de Grafana. Prérequis : sauvegarde faite,
@@ -775,7 +800,8 @@ Base de référence : extraction à l'identique de l'infrastructure de Software 
 
 - Portainer passe à la variante `2.45.1-alpine` (même version) pour permettre un healthcheck.
 
-[Non publié]: https://github.com/Maskime/devops-platform/compare/v0.9.1...HEAD
+[Non publié]: https://github.com/Maskime/devops-platform/compare/v0.9.2...HEAD
+[0.9.2]: https://github.com/Maskime/devops-platform/releases/tag/v0.9.2
 [0.9.1]: https://github.com/Maskime/devops-platform/releases/tag/v0.9.1
 [0.9.0]: https://github.com/Maskime/devops-platform/releases/tag/v0.9.0
 [0.8.0]: https://github.com/Maskime/devops-platform/releases/tag/v0.8.0
