@@ -166,7 +166,7 @@ services:
   # sauf en TLS_MODE=none, jetons en clair). Image sous licence SSAL : docs/mcp.md.
   # ---------------------------------------------------------------------------
   sonarqube-mcp:
-    image: sonarsource/sonarqube-mcp:${SONARQUBE_MCP_VERSION:-1.29.0.4488}
+    image: sonarsource/sonarqube-mcp:${SONARQUBE_MCP_VERSION:-1.35.0.6306}
     profiles: [sonarqube-mcp]
     restart: unless-stopped
     depends_on:
