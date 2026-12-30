@@ -30,11 +30,11 @@ services:
 
   # ---------------------------------------------------------------------------
   # SonarQube Community Edition + plugin community branch
-  # Version bornée par le plugin (26.5 = dernière supportée, SonarQube 26.9 publié)
+  # Version bornée par le plugin (26.12 = dernière supportée)
   # Prérequis hôte : sysctl -w vm.max_map_count=524288 (Elasticsearch intégré)
   # ---------------------------------------------------------------------------
   sonarqube:
-    image: mc1arke/sonarqube-with-community-branch-plugin:${SONARQUBE_VERSION:-26.5.0.122743-community}
+    image: mc1arke/sonarqube-with-community-branch-plugin:${SONARQUBE_VERSION:-26.12.0.136340-community}
     restart: unless-stopped
     depends_on:
       sonarqube-db:

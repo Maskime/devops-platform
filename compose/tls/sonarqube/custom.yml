@@ -56,5 +56,9 @@ services:
           export SONAR_CE_JAVAADDITIONALOPTS="$${SONAR_CE_JAVAADDITIONALOPTS:-} $${opts}"
           echo "CA privée : $${n} certificat(s) de $${ca} ajouté(s) au truststore de SonarQube (web, CE)."
         fi
-        exec /opt/sonarqube/docker/entrypoint.sh "$$@"
+        # Entrypoint de l'image mc1arke (26.12) : installe le plugin branch dans extensions/plugins, puis
+        # lance celui de SonarQube, seul présent dans les images plus anciennes (retour arrière en 26.5).
+        entree=/opt/sonarqube/docker/community-branch-entrypoint.sh
+        [[ -x "$${entree}" ]] || entree=/opt/sonarqube/docker/entrypoint.sh
+        exec "$${entree}" "$$@"
       - sonarqube-ca
