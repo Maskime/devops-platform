@@ -12,7 +12,7 @@ x-garde-fou-socket-proxy: "${PLATFORM_GARDE_FOU:?compose/socket-proxy.yml est un
 # chaque hôte) ; root en est propriétaire en Docker classique et correspond à l'utilisateur de l'hôte
 # en Docker rootless.
 x-socket-proxy: &socket-proxy
-  image: wollomatic/socket-proxy:${SOCKET_PROXY_VERSION:-1.13.1}
+  image: wollomatic/socket-proxy:${SOCKET_PROXY_VERSION:-1.14.0}
   restart: unless-stopped
   user: "0:0"
   read_only: true
