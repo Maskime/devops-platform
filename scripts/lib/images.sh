@@ -6,4 +6,4 @@
 
 # Dernière stable, tag figé par son digest
 # shellcheck disable=SC2034 # lue par les scripts qui sourcent ce fichier
-readonly BUSYBOX_IMAGE="busybox:1.38.0@sha256:fd7dc98638c8e305f4dc34e979f1c0fdfdcaeb0fbf8fcff77ae834b6da3d7e6e"
+readonly BUSYBOX_IMAGE="busybox:1.38.0@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5"
